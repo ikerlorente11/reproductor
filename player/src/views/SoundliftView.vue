@@ -181,9 +181,9 @@ function jobTitle(j: SlJob): string {
 function jobLine(j: SlJob): string {
   if (j.error) return j.error
   const s = j.summary || {}
-  const parts = ACTIVE.includes(j.status) ? [j.cancelling ? 'cancelando…' : 'bajando']
-    : [s.done ? `${s.done} bajadas` : '', s.review ? `${s.review} por revisar` : '', s.failed ? `${s.failed} sin bajar` : '']
-  return parts.filter(Boolean).join(' · ') || (j.total ? `${j.total} canciones` : '')
+  const parts = ACTIVE.includes(j.status) ? [j.cancelling ? 'cancelando…' : 'descargándose']
+    : [s.done ? `${s.done} ${s.done === 1 ? 'descargada' : 'descargadas'}` : '', s.review ? `${s.review} por revisar` : '', s.failed ? `${s.failed} sin descargar` : '']
+  return parts.filter(Boolean).join(' · ') || (j.total ? `${j.total} ${j.total === 1 ? 'canción' : 'canciones'}` : '')
 }
 
 // ---- songs the reorganisation could not place ----

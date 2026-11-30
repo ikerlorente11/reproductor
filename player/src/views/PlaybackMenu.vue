@@ -52,7 +52,7 @@ const minutesLeft = computed(() => (left.value === null ? null : Math.max(1, Mat
 const leftText = computed(() => {
   if (player.sleepSong) return 'al acabar la canción'
   const s = Math.max(0, Math.round(left.value || 0))
-  return s >= 60 ? `para en ${Math.ceil(s / 60)} min` : `para en ${s} s`
+  return s >= 60 ? `se para en ${Math.ceil(s / 60)} min` : `se para en ${s} s`
 })
 const badge = computed(() => (active.value ? (player.sleepSong ? '♪' : `${minutesLeft.value}′`) : player.rate !== 1 ? rateText(player.rate) : ''))
 const title = computed(() => {

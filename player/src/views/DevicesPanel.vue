@@ -46,7 +46,7 @@ const hasHere = computed(() => !!nowPlaying.value && !connect.controlling)
 const icon = (kind?: DeviceKind) => (kind === 'android' ? 'rp-i-phone' : kind === 'desktop' ? 'rp-i-computer' : 'rp-i-web')
 function says(d: DeviceInfo): string {
   const s = d.state
-  if (!s?.song) return 'Sin nada sonando'
+  if (!s?.song) return 'Nada sonando'
   return `${s.playing ? 'Sonando' : 'En pausa'}: ${s.song.title}${s.song.artist ? ` · ${s.song.artist}` : ''}`
 }
 async function act(fn: () => Promise<unknown>) {

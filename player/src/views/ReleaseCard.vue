@@ -22,15 +22,19 @@
 import { computed } from 'vue'
 import type { Release } from '../lib/api'
 import { albumOf, kindLabel, statusLabel, fmtDate } from '../lib/library'
+import { useStore } from '../lib/store'
 
-/** `selecting`: the grid is choosing releases; `selectable`: this one can be chosen (it is downloaded). */
-const props = withDefaults(defineProps<{ release: Release; showArtist?: boolean; badge?: boolean; selecting?: boolean; selectable?: boolean; selected?: boolean }>(),
-                           { showArtist: false, badge: true, selecting: false, selectable: false, selected: false })
+/** `selecting`: the grid is choosing releases; `selectable`: this one can be chosen (it is downloaded); `streams`: the app
+ *  can listen to what is not downloaded (its ▶ plays any release, from YouTube Music what is not here). */
+const props = withDefaults(defineProps<{ release: Release; showArtist?: boolean; badge?: boolean; selecting?: boolean; selectable?: boolean; selected?: boolean; streams?: boolean }>(),
+                           { showArtist: false, badge: true, selecting: false, selectable: false, selected: false, streams: false })
 const emit = defineEmits<{ open: []; play: []; select: [MouseEvent] }>()
 
-const label = computed(() => statusLabel(props.release))
-const playable = computed(() => props.release.status === 'done' && (props.release.files || []).some((f) => f.path))
+const { where } = useStore()
+/** its state; downloaded, where it is («En tu nube», «En este teléfono») */
+const label = computed(() => (props.release.status === 'done' ? { text: `En ${where}`, hint: '' } : statusLabel(props.release)))
 const openable = computed(() => albumOf(props.release) > 0)
+const playable = computed(() => (props.release.status === 'done' && (props.release.files || []).some((f) => f.path)) || (props.streams && openable.value))
 const subtitle = computed(() => {
   const r = props.release
   const parts = props.showArtist ? [r.artist_name || '', fmtDate(r.date)] : [fmtDate(r.date), kindLabel(r.kind)]

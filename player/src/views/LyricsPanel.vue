@@ -29,7 +29,7 @@
     </div>
 
     <section v-if="adjusting" class="rp-lyrics-adjust" aria-label="Ajustar la sincronización">
-      <p class="rp-muted rp-small">Toca la línea que está sonando ahora para encajarla, o muévela a mano. {{ localOnly ? 'Se guarda en este equipo.' : 'Se guarda para todos.' }}</p>
+      <p class="rp-muted rp-small">Toca la línea que está sonando ahora para encajarla, o muévela a mano. {{ localOnly ? `Se guarda en ${here || 'este dispositivo'}.` : 'Se guarda para todos.' }}</p>
       <div class="rp-lyrics-steps">
         <button class="rp-btn rp-small" title="La letra va una línea por delante: que vaya una línea más tarde" :disabled="current < 1" @click="fitLine(current - 1)">↑ Línea</button>
         <button class="rp-btn rp-small" title="Que la letra vaya medio segundo antes" @click="nudge(-0.5)">−0,5</button>
@@ -61,7 +61,7 @@ import { useStore } from '../lib/store'
 import { localLyrics, saveLocalOffset } from '../lib/lyrics'
 
 const emit = defineEmits<{ close: [] }>()
-const { api, server: withServer, pocket, device, notify } = useStore()
+const { api, server: withServer, pocket, device, notify, here } = useStore()
 /** a server that has lyrics (not the app's own catalogue, pocket.ts) */
 const server = withServer && !pocket
 /** this lyrics' shift is kept on this device (they did not come from the server) */

@@ -8,14 +8,14 @@
       </button>
       <span class="rp-tinfo">
         <span class="rp-ellipsis" @click="phone && play(songs, s)">{{ s.title }}</span>
-        <small v-if="showArtist || showAlbum" class="rp-muted rp-ellipsis">
+        <small v-if="showArtist || showAlbum || marks" class="rp-muted rp-ellipsis">
+          <PlaceMark v-if="marks" :place="places[i]" />
           <template v-if="showArtist && s.artist"><a href="#" @click.prevent="toArtist(s)">{{ s.artist }}</a></template>
           <template v-if="showArtist && showAlbum && s.artist && s.album"> · </template>
           <template v-if="showAlbum && s.album"><a href="#" @click.prevent="toAlbum(s)">{{ s.album }}</a></template>
         </small>
       </span>
       <span class="rp-tright">
-        <span v-if="s.device && cloudMark" class="rp-muted rp-tiny" title="En este equipo"><i class="rp-i rp-i-computer" aria-hidden="true"></i></span>
         <AddToDeviceList :songs="[s]" small class="rp-hover" />
         <button v-if="removable" class="rp-mini rp-hover" :title="removeLabel" :aria-label="removeLabel" @click="emit('remove', s, i)"><i class="rp-i rp-i-close" aria-hidden="true"></i></button>
         <span v-if="extra" class="rp-muted rp-small rp-tdate">{{ extra(s, i) }}</span>
@@ -24,6 +24,7 @@
       </span>
     </li>
   </ol>
+  <PlaceLegend v-if="marks" :places="places" />
 </template>
 
 <script setup lang="ts">
@@ -32,9 +33,12 @@ import { nowPlaying, play, player } from '../lib/player'
 import { useStore } from '../lib/store'
 import AddToDeviceList from './AddToDeviceList.vue'
 import { isPhone as phone, toggleRow } from '../lib/phone'
+import { computed } from 'vue'
+import PlaceMark, { usePlaces } from './PlaceMark.vue'
+import PlaceLegend from './PlaceLegend.vue'
 
 /** Songs from anywhere (this device, the cloud, a list of yours): play, like, add to a list of yours. */
-withDefaults(defineProps<{
+const props = withDefaults(defineProps<{
   songs: Song[]
   showArtist?: boolean
   showAlbum?: boolean
@@ -46,9 +50,13 @@ withDefaults(defineProps<{
   removeLabel?: string
   /** a word before the duration (a date, a count) */
   extra?: (s: Song, i: number) => string
-  /** mark the songs of this device (in a list that mixes them with the cloud's) */
+  /** (no longer used: each song says where it is when the list mixes places) */
   cloudMark?: boolean
 }>(), { showArtist: true, showAlbum: true, covers: false, removable: false, removeLabel: 'Quitar', cloudMark: false })
+/** where each song is; marked when that says something (not a list all of this device's music) */
+const { of } = usePlaces()
+const places = computed(() => props.songs.map(of))
+const marks = computed(() => places.value.some((p) => p !== 'here'))
 const emit = defineEmits<{ remove: [Song, number] }>()
 const { go } = useStore()
 

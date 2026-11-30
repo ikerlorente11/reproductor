@@ -9,7 +9,7 @@
         <strong class="rp-ellipsis">{{ shown.title }}</strong>
         <small class="rp-ellipsis">
           <template v-if="far"><i class="rp-i rp-i-devices" aria-hidden="true"></i> {{ controlled?.name }}</template>
-          <template v-else>{{ shown.artist }}</template>
+          <template v-else><PlaceMark v-if="song" :place="of(song)" />{{ shown.artist }}</template>
         </small>
       </span>
       <span class="rp-minibar-devices" @click.stop><DevicePicker v-if="connect.on" :count="false" /></span>
@@ -43,6 +43,7 @@
         <strong v-else class="rp-full-title rp-ellipsis">{{ shown.title }}</strong>
         <a v-if="!far && artistView && shown.artist" href="#" class="rp-full-artist rp-ellipsis" @click.prevent="goFromFull(artistView)">{{ shown.artist }}</a>
         <span v-else class="rp-full-artist rp-ellipsis">{{ shown.artist }}</span>
+        <PlaceMark v-if="!far && song" :place="of(song)" short class="rp-full-place" />
       </div>
       <div class="rp-full-progress" @touchstart.stop.passive @touchend.stop>
         <div :class="['rp-pbarline', { dragging: dragAt !== null }]" role="slider" tabindex="0" aria-label="Posición"
@@ -90,6 +91,7 @@
         <a v-if="albumView" href="#" class="rp-ellipsis rp-plink" title="Ir a la canción, en su disco" @click.prevent="go(albumView)"><strong>{{ song.title }}</strong></a>
         <strong v-else class="rp-ellipsis">{{ song.title }}</strong>
         <small class="rp-muted rp-ellipsis rp-plinks">
+          <PlaceMark :place="of(song)" />
           <a v-if="artistView && song.artist" href="#" class="rp-plink" title="Ir al artista" @click.prevent="go(artistView)">{{ song.artist }}</a>
           <template v-else>{{ song.artist }}</template>
           <template v-if="song.artist && song.album"> · </template>
@@ -146,15 +148,17 @@ import { useStore, type View } from '../lib/store'
 import DevicePicker from './DevicePicker.vue'
 import LyricsPanel from './LyricsPanel.vue'
 import QueuePanel from './QueuePanel.vue'
+import PlaceMark, { usePlaces } from './PlaceMark.vue'
 import DevicesPanel from './DevicesPanel.vue'
 import PlaybackMenu from './PlaybackMenu.vue'
 import SongInfoPanel from './SongInfoPanel.vue'
 
 defineOptions({ inheritAttrs: false })
 const { go, server, device, mini } = useStore()
+const { of } = usePlaces()
 /** Driving another device (connect.ts): the bar shows what plays there and its buttons act there. */
 const far = computed(() => !!connect.controlling)
-const shown = computed(() => (far.value ? remote.value?.song || { title: 'Sin nada sonando', artist: '', album: '', cover: null } : song.value))
+const shown = computed(() => (far.value ? remote.value?.song || { title: 'Nada sonando', artist: '', album: '', cover: null } : song.value))
 const view = computed(() => {
   const r = remote.value
   if (far.value) return { playing: !!r?.playing, loading: false, time: r?.time || 0, duration: r?.duration || r?.song?.duration || 0,

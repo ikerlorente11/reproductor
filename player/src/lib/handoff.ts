@@ -8,7 +8,7 @@ import { reactive, watch } from 'vue'
 import type { Api } from './api.ts'
 import type { Me } from './connect.ts'
 import { connect, bringHere, others } from './connect.ts'
-import type { Song } from './library.ts'
+import { travelling, type Song } from './library.ts'
 import { onPlayed } from './mine.ts'
 import { currentSession, player, type Session } from './player.ts'
 
@@ -45,8 +45,11 @@ export function startHandoff(api: Api, me: Me) {
       setPending(list)
     }
   }
-  stops.push(onPlayed((song) => {
-    if (song.device || !song.path?.startsWith('/')) return   // this device's own songs do not play elsewhere
+  stops.push(onPlayed((played) => {
+    // this device's own songs do not play elsewhere (unless they stand for a song to listen to: that one counts); the
+    // cloud's and those heard from YouTube Music do
+    const song = travelling(played)
+    if (!song || !(song.path?.startsWith('/') || (song.stream && song.key.startsWith('yt:')))) return
     setPending([...pending(), { song, at: Date.now() / 1000, device: me.name }])
     flush()
   }))
@@ -64,7 +67,9 @@ export function startHandoff(api: Api, me: Me) {
     told = mark
     try {
       localStorage.setItem(MINE, String(active))
-      await api.putSession(me.id, { name: me.name, kind: me.kind, session: s, updated: active })
+      // this device's songs that stand for songs to listen to go as those (the server keeps only what plays elsewhere)
+      const session = { ...s, queue: s.queue.map((x) => (x.device && x.listen ? x.listen : x)) }
+      await api.putSession(me.id, { name: me.name, kind: me.kind, session, updated: active })
     } catch (_) { told = '' }
   }
   const used = () => { active = Date.now() / 1000; handoff.offer = null }

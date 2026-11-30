@@ -6,7 +6,7 @@
         <img v-if="cover" :src="cover" alt="" class="rp-hero-pic" />
         <span v-else class="rp-hero-pic rp-cover-none"><i class="rp-i rp-i-album" aria-hidden="true"></i></span>
         <div class="rp-hero-text">
-          <span class="rp-muted rp-small">Disco · en este equipo</span>
+          <span class="rp-muted rp-small">Disco · en {{ here }}</span>
           <h1 class="rp-h1 rp-big">{{ album.title || 'Sin disco' }}</h1>
           <span class="rp-small">
             <a v-if="album.artist !== 'Varios artistas'" href="#" @click.prevent="go({ v: 'lartist', name: album.artist })"><strong>{{ album.artist }}</strong></a>
@@ -38,7 +38,7 @@ import AddToDeviceList from './AddToDeviceList.vue'
 import SongList from './SongList.vue'
 
 const props = defineProps<{ albumKey: string }>()
-const { device, go, notify } = useStore()
+const { device, go, notify, here } = useStore()
 const lib = device!.state
 const album = computed(() => (lib.tracks, device!.album(props.albumKey)))
 const cover = computed(() => device!.cover(album.value?.cover || null))

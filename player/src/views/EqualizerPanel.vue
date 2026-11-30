@@ -22,7 +22,7 @@
           <small class="rp-muted">{{ fmtHz(hz) }}</small>
         </label>
       </div>
-      <p class="rp-muted rp-tiny">Mueve las barras para hacer el tuyo (doble clic: a cero). Lo que se pasa de fuerte lo frena un limitador, sin distorsionar.</p>
+      <p class="rp-muted rp-tiny">Mueve las barras para hacer el tuyo (con doble toque o doble clic, a cero). Lo que se pasa de fuerte lo frena un limitador, sin distorsionar.</p>
     </div>
 
     <label class="rp-toggle">

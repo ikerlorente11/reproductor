@@ -140,10 +140,10 @@ import SongInfoPanel from './SongInfoPanel.vue'
  * screen): the cover, what plays and its buttons; in the cover's place, the queue to jump in, the lists and artists to
  * play at a touch (the most listened first) and the song's info. Its window is the app's (`mini` of the store).
  */
-const { api, device, library, mini, go, notify } = useStore()
+const { api, device, library, mini, go, notify, files } = useStore()
 
 const far = computed(() => !!connect.controlling)
-const shown = computed(() => (far.value ? remote.value?.song || { title: 'Sin nada sonando', artist: '', album: '', cover: null }
+const shown = computed(() => (far.value ? remote.value?.song || { title: 'Nada sonando', artist: '', album: '', cover: null }
   : nowPlaying.value || { title: 'Nada sonando', artist: '', album: '', cover: null }))
 const view = computed(() => {
   const r = remote.value
@@ -200,7 +200,7 @@ interface Row { key: string; name: string; note?: string; picture?: string | nul
 const entries = computed<Row[]>(() => {
   const rank = new Map(topFavorites(mine.favorites, Date.now(), 0.05).map((f, i) => [viewKey(f.view), i]))
   const rows: Row[] = tab.value === 'lists'
-    ? [...(mine.likes.length ? [{ key: 'likes', name: 'Me gusta', note: `${mine.likes.length} canciones`, icon: 'rp-i-heart-fill', view: { v: 'likes' } as View }] : []),
+    ? [...(mine.likes.length ? [{ key: 'likes', name: 'Me gusta', note: `${mine.likes.length} ${mine.likes.length === 1 ? 'canción' : 'canciones'}`, icon: 'rp-i-heart-fill', view: { v: 'likes' } as View }] : []),
        ...library.lists.map((e: LibraryEntry) => ({ key: e.key, name: e.name, note: e.note, icon: 'rp-i-playlist', view: e.view }))]
     : library.artists.map((e: LibraryEntry) => ({ key: e.key, name: e.name, note: e.note, picture: e.picture, icon: 'rp-i-artist', view: e.view }))
   const q = plain(filter.value.trim())
@@ -212,7 +212,7 @@ const starting = ref('')
 async function start(e: Row) {
   starting.value = e.key
   try {
-    if (!(await playAll(e.view, e.name, api, device))) notify(`«${e.name}» no tiene nada que reproducir aquí.`, true)
+    if (!(await playAll(e.view, e.name, api, device, !!files?.stream))) notify(`«${e.name}» no tiene nada que reproducir aquí.`, true)
   } catch (err: any) { notify(err?.message || String(err), true) } finally { starting.value = '' }
 }
 /** a page from the song's info (its artist, its album): the whole app, at that page */

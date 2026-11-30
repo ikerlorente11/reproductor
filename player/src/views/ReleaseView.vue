@@ -13,15 +13,16 @@
             <a v-if="album.artist_id" href="#" @click.prevent="go({ v: 'artist', id: album.artist_id })"><strong>{{ album.artist_name }}</strong></a>
             <span class="rp-muted"> · {{ fmtDate(album.date) }} · {{ album.songs.length }} canciones<template v-if="total"> · {{ fmtLength(total) }}</template></span>
           </span>
+          <span class="rp-muted rp-small rp-place-summary">{{ summary(album.songs.map(ofHit)) }}</span>
           <div class="rp-hero-actions">
             <button v-if="playable.length" class="rp-btn rp-primary rp-round-btn" title="Reproducir" @click="play(playable, null, false)"><i class="rp-i rp-i-play" aria-hidden="true"></i></button>
             <button v-if="playable.length" class="rp-act" title="Aleatorio" aria-label="Reproducir en orden aleatorio" @click="play(playable, null, true)"><i class="rp-i rp-i-shuffle" aria-hidden="true"></i></button>
             <!-- saving: in one's library, without downloading it -->
-            <button :class="['rp-btn', 'rp-state', { on: saved }]" :title="saved ? 'Guardado en tu biblioteca. Pulsa para quitarlo' : 'Guardar en tu biblioteca, sin bajarlo'"
+            <button :class="['rp-btn', 'rp-state', { on: saved }]" :title="saved ? 'Guardado en tu biblioteca. Pulsa para quitarlo' : 'Guardar en tu biblioteca, sin descargarlo'"
                     @click="toggleSave">{{ saved ? 'Guardado' : 'Guardar' }}</button>
             <!-- to the cloud (a cloud on it), not the copy on this device (OfflineButton's round arrow) -->
-            <button v-if="canDownload" class="rp-btn rp-primary" :disabled="busy" :title="`Bajar a ${where}`" @click="download">
-              <span v-if="busy" class="rp-spin"></span><i v-else class="rp-i rp-i-cloud-down" aria-hidden="true"></i> Bajar {{ missing === album.songs.length ? 'el disco' : `lo que falta (${missing})` }}
+            <button v-if="canDownload" class="rp-btn rp-primary" :disabled="busy" :title="missing === album.songs.length ? `Descargar el disco a ${where}` : `Descargar a ${where} las ${missing} canciones que faltan`" @click="download">
+              <span v-if="busy" class="rp-spin"></span><i v-else class="rp-i rp-i-cloud-down" aria-hidden="true"></i> Descargar{{ missing === album.songs.length ? '' : ` ${missing} que faltan` }}
             </button>
             <OfflineButton :paths="songs.map((s) => s.path)" />
             <span v-if="badge" :class="['rp-badge', 'rp-badge-big', `rp-badge-${album.mine!.status}`]" :title="label.hint">{{ label.text }}</span>
@@ -29,14 +30,13 @@
             <ActionMenu :items="[
               { label: 'Siguiente en la cola', note: 'Que suene después de la canción actual', icon: 'rp-i-queue', if: playable.length > 0,
                 run: () => { playNext(playable); notify('Sonará a continuación.') } },
-              { label: 'No bajar', note: 'Aunque descargues al artista', icon: 'rp-i-close', if: album.mine?.status === 'wanted' && album.followed, run: skip },
+              { label: 'No descargar', note: 'Aunque descargues al artista', icon: 'rp-i-close', if: album.mine?.status === 'wanted' && album.followed, run: skip },
               'sep',
-              { label: 'Borrar', note: `Lo que tienes de este disco, de ${where}`, icon: 'rp-i-delete', danger: true, if: songs.length > 0, run: removeAlbum }
+              { label: 'Borrar', note: `Lo que hay de este disco en ${where}`, icon: 'rp-i-delete', danger: true, if: songs.length > 0, run: removeAlbum }
             ]" />
           </div>
           <span v-if="label.hint && badge" class="rp-muted rp-small">{{ label.hint }}</span>
-          <span v-if="album.mine?.result?.failed" class="rp-muted rp-small">{{ album.mine.result.failed }} {{ album.mine.result.failed === 1 ? 'canción no se pudo bajar' : 'canciones no se pudieron bajar' }}.</span>
-          <span v-if="!album.mine && !album.followed && !songs.length" class="rp-muted rp-small">No descargas a este artista: puedes bajar el disco entero o solo algunas canciones (con su botón de bajar).</span>
+          <span v-if="album.mine?.result?.failed" class="rp-muted rp-small">{{ album.mine.result.failed }} {{ album.mine.result.failed === 1 ? 'canción no se pudo descargar' : 'canciones no se pudieron descargar' }}.</span>
         </div>
       </header>
       <TrackList :hits="album.songs" @changed="load" />
@@ -55,10 +55,12 @@ import ActionMenu from './ActionMenu.vue'
 import AddToPlaylist from './AddToPlaylist.vue'
 import OfflineButton from './OfflineButton.vue'
 import TrackList from './TrackList.vue'
+import { usePlaces } from './PlaceMark.vue'
 
 /** Any release of the catalogue: mine (downloaded, on its way, left out) or not; each song with what I have. */
 const props = defineProps<{ id: number }>()
 const { api, state, go, notify, refreshFollows, remove, where, files } = useStore()
+const { ofHit, summary } = usePlaces()
 const album = ref<AlbumPage | null>(null)
 const error = ref('')
 const busy = ref(false)
@@ -94,7 +96,7 @@ async function download() {
   try {
     const whole = album.value?.mine?.status !== 'done'
     await api.choose(props.id, 'download')
-    notify(whole ? `Bajando «${album.value?.title}».` : `Bajando lo que falta de «${album.value?.title}».`)
+    notify(whole ? `Descargando «${album.value?.title}» a ${where}.` : `Descargando lo que falta de «${album.value?.title}» a ${where}.`)
     await Promise.all([load(), refreshFollows()])
   } catch (err: any) { notify(err?.message || String(err), true) } finally { busy.value = false }
 }

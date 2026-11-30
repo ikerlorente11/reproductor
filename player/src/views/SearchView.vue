@@ -11,7 +11,7 @@
     <p v-if="error" class="rp-banner rp-banner-error">{{ error }}</p>
     <p v-else-if="busy" class="rp-muted"><span class="rp-spin"></span> Buscando…</p>
     <p v-else-if="query.trim() && searched && !count" class="rp-muted">Nada con «{{ query.trim() }}» en el catálogo.</p>
-    <p v-else-if="!query.trim()" class="rp-muted">Busca en el catálogo de Deezer. Sigue a un artista o guarda un disco para tenerlo en tu biblioteca, sin descargar nada; para tenerlo en {{ where }}, descárgalo.</p>
+    <p v-else-if="!query.trim()" class="rp-muted">Busca en el catálogo de Deezer. «Seguir» y «Guardar» lo ponen en tu biblioteca sin descargar nada; «Descargar» lo baja a {{ where }}.</p>
 
     <h2 v-if="tab === 'all' && artists.length" class="rp-h2 rp-search-sec">Artistas <a v-if="artists.length > LIMIT.artists" href="#" class="rp-small rp-muted" @click.prevent="setTab('artists')">Ver todos</a></h2>
     <ul v-if="(tab === 'all' || tab === 'artists') && artists.length" class="rp-results">
@@ -21,12 +21,12 @@
           <span v-else class="rp-result-pic rp-artist-none"><i class="rp-i rp-i-artist" aria-hidden="true"></i></span>
           <span class="rp-result-text">
             <strong class="rp-ellipsis">{{ a.name }}</strong>
-            <small class="rp-muted">{{ [fmtFans(a.fans), a.albums ? `${a.albums} lanzamientos` : ''].filter(Boolean).join(' · ') }}</small>
+            <small class="rp-muted">{{ [fmtFans(a.fans), a.albums ? `${a.albums} ${a.albums === 1 ? 'lanzamiento' : 'lanzamientos'}` : ''].filter(Boolean).join(' · ') }}</small>
           </span>
         </a>
         <span v-if="downloaded(a.id)" class="rp-badge rp-badge-done" title="Se baja su música y lo nuevo que saque">Descargando</span>
         <button :class="['rp-btn', 'rp-small', 'rp-state', { on: isSaved('artist', a.id) }]"
-                :title="isSaved('artist', a.id) ? 'Lo sigues: está en tu biblioteca. Pulsa para dejar de seguirlo' : 'Seguir: a tu biblioteca, sin descargar nada'"
+                :title="isSaved('artist', a.id) ? 'Lo sigues: está en tu biblioteca. Pulsa para dejar de seguirlo' : 'Seguir: lo pone en tu biblioteca, sin descargar nada'"
                 @click="quickFollow(a)">{{ isSaved('artist', a.id) ? 'Siguiendo' : 'Seguir' }}</button>
       </li>
     </ul>
@@ -46,8 +46,8 @@
           </span>
         </a>
         <span v-if="a.status && a.status !== 'skipped'" :class="['rp-badge', `rp-badge-${a.status}`]">{{ statusLabel({ status: a.status, reason: '' }).text }}</span>
-        <button v-else class="rp-btn rp-small" :disabled="downloading === a.id" title="Bajar este disco (sin seguir al artista)" @click="downloadAlbum(a)">
-          <span v-if="downloading === a.id" class="rp-spin"></span> <i class="rp-i rp-i-cloud-down" aria-hidden="true"></i> Bajar
+        <button v-else class="rp-btn rp-small" :disabled="downloading === a.id" :title="`Descargar este disco a ${where} (sin descargar todo lo del artista)`" @click="downloadAlbum(a)">
+          <span v-if="downloading === a.id" class="rp-spin"></span> <i class="rp-i rp-i-cloud-down" aria-hidden="true"></i> Descargar
         </button>
         <AddToPlaylist kind="release" :id="a.id" small />
       </li>
@@ -61,7 +61,7 @@
           <span v-else class="rp-result-pic rp-square rp-cover-none"><i class="rp-i rp-i-playlist" aria-hidden="true"></i></span>
           <span class="rp-result-text">
             <strong class="rp-ellipsis">{{ l.title }}</strong>
-            <small class="rp-muted rp-ellipsis">{{ [l.owner && `de ${l.owner}`, l.tracks ? `${l.tracks} canciones` : ''].filter(Boolean).join(' · ') }}</small>
+            <small class="rp-muted rp-ellipsis">{{ [l.owner && `de ${l.owner}`, l.tracks ? `${l.tracks} ${l.tracks === 1 ? 'canción' : 'canciones'}` : ''].filter(Boolean).join(' · ') }}</small>
           </span>
         </a>
       </li>
@@ -153,7 +153,7 @@ async function downloadAlbum(a: AlbumHit) {
   try {
     const r = await api.choose(a.id, 'download')
     a.status = r.status
-    notify(`Bajando «${a.title}».`)
+    notify(`Descargando «${a.title}» a ${where}.`)
   } catch (err: any) { notify(err?.message || String(err), true) } finally { downloading.value = null }
 }
 async function refreshTracks() {

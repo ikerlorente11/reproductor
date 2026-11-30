@@ -69,6 +69,10 @@ export interface Store {
   cloudName: string
   /** where the music is, in words: «tu nube» (the web) or «este equipo» (an app with its own engine) */
   where: string
+  /** this device, in words: «este teléfono», «este equipo» ('' the web, which keeps nothing) */
+  here: string
+  /** the cloud of a server, in words («tu nube»); '' when what is downloaded stays on this device (no server) */
+  cloud: string
   files: Files
   /** the app's own fetch, which reaches any site (an app's host, the desktop's; null on the web, where the browser does
    *  not let a page ask other sites): the song's info is asked to Deezer with it, without a server */

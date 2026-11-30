@@ -5,12 +5,12 @@
     </header>
     <p v-if="!embedded && engine" class="rp-strip rp-get-hint">
       <i class="rp-i rp-i-download" aria-hidden="true"></i>
-      <span>Para buscar también artistas y discos que no tienes, y bajarlos, <a href="#" @click.prevent="go({ v: 'get' })">instala el motor de descargas</a>.</span>
+      <span>Para buscar también artistas y discos que no tienes y descargarlos, <a href="#" @click.prevent="go({ v: 'get' })">instala el motor de descargas</a>.</span>
     </p>
-    <p v-if="!embedded && !q" class="rp-muted">Busca por canción, artista o disco entre la música de este equipo.</p>
+    <p v-if="!embedded && !q" class="rp-muted">Busca por canción, artista o disco entre la música de {{ here }}.</p>
     <template v-else-if="q">
-      <p v-if="!embedded && !artists.length && !albums.length && !tracks.length" class="rp-muted">Nada con «{{ q }}» en este equipo.</p>
-      <h2 v-if="embedded && (artists.length || albums.length || tracks.length)" class="rp-h2">En este equipo</h2>
+      <p v-if="!embedded && !artists.length && !albums.length && !tracks.length" class="rp-muted">Nada con «{{ q }}» en {{ here }}.</p>
+      <h2 v-if="embedded && (artists.length || albums.length || tracks.length)" class="rp-h2">En {{ here }}</h2>
       <section v-if="artists.length" class="rp-section">
         <h3 v-if="!embedded" class="rp-h2">Artistas</h3>
         <div class="rp-grid rp-grid-artists">
@@ -43,7 +43,7 @@ import SongList from './SongList.vue'
 
 /** Search in this device's music; `embedded`: a section of the server's search, with the words it was given. */
 const props = withDefaults(defineProps<{ q?: string; embedded?: boolean }>(), { q: '', embedded: false })
-const { device, engine, go } = useStore()
+const { device, engine, go, here } = useStore()
 const lib = device!.state
 const input = ref<HTMLInputElement>()
 const query = ref(props.q)

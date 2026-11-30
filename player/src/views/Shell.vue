@@ -15,11 +15,11 @@
         <template v-if="server">
           <a href="#" :class="{ on: view.v === 'downloads' }" @click.prevent="go({ v: 'downloads' })">
             <span class="rp-ni"><span v-if="downloading" class="rp-spin"></span><template v-else><i class="rp-i rp-i-download" aria-hidden="true"></i></template></span> Descargas
-            <span v-if="state.downloads.active.length" class="rp-count" :title="`${state.downloads.active.length} bajando o en espera`">{{ state.downloads.active.length }}</span>
+            <span v-if="state.downloads.active.length" class="rp-count" :title="`${state.downloads.active.length} descargándose o en espera`">{{ state.downloads.active.length }}</span>
             <span v-else-if="state.downloads.failed.length" class="rp-count rp-count-bad" title="Con fallos">{{ state.downloads.failed.length }}</span>
           </a>
           <a v-if="soundliftState.url || soundliftState.unplaced" href="#" :class="{ on: view.v === 'soundlift' }" @click.prevent="go({ v: 'soundlift' })">
-            <span class="rp-ni"><span v-if="soundliftState.active" class="rp-spin"></span><template v-else><i class="rp-i rp-i-music" aria-hidden="true"></i></template></span> Descargar música
+            <span class="rp-ni"><span v-if="soundliftState.active" class="rp-spin"></span><template v-else><i class="rp-i rp-i-music" aria-hidden="true"></i></template></span> Descargar por enlace
             <span v-if="soundliftState.review + soundliftState.unplaced" class="rp-count rp-count-alert"
                   :title="`${soundliftState.review + soundliftState.unplaced} ${soundliftState.review + soundliftState.unplaced === 1 ? 'canción necesita' : 'canciones necesitan'} que decidas`">
               <i class="rp-i rp-i-bell" aria-hidden="true"></i>{{ soundliftState.review + soundliftState.unplaced }}
@@ -187,7 +187,7 @@
       <slot v-else-if="view.v === 'settings'" name="settings" />
       <LibraryPage v-else-if="view.v === 'library'" :show="view.show" :artists="allArtists" :albums="albums" :lists="lists" :folders="allFolders" :loaded="loaded"
                    :pinned="pinned" :create="createNamed" />
-      <p v-else class="rp-muted">{{ server ? 'Esta página es de la música de un equipo.' : 'Para esta página hace falta conectar un servidor de El Reproductor (en Ajustes).' }}</p>
+      <p v-else class="rp-muted">{{ server ? 'Esta página es de la música de otro dispositivo: ábrela allí.' : 'Para esta página hace falta conectar un servidor de El Reproductor (en Ajustes).' }}</p>
     </main>
 
     <PlayerBar class="rp-bar" />
@@ -204,7 +204,7 @@
         <h2 class="rp-h2">{{ removing.title }}</h2>
         <p>
           {{ removing.paths.length === 1 ? 'Se borra 1 canción' : `Se borran ${removing.paths.length} canciones` }} de {{ where }}.
-          Van a la papelera de {{ cloudName }}, desde donde se pueden recuperar.
+          {{ removing.paths.length === 1 ? 'Va' : 'Van' }} a la papelera de {{ cloudName }}, desde donde se {{ removing.paths.length === 1 ? 'puede' : 'pueden' }} recuperar.
         </p>
         <p v-if="removing.detail" class="rp-muted">{{ removing.detail }}</p>
         <p v-if="removing.busy" class="rp-muted rp-small"><span class="rp-spin"></span> Borrando {{ removing.done }} de {{ removing.paths.length }}…</p>
@@ -236,7 +236,8 @@ import type { Offline } from '../lib/offline'
 import { createList, mine } from '../lib/mine'
 import { Soundlift, soundliftState } from '../lib/soundlift'
 import { isAudioName, isBusy, libraryArtists, releaseSongs, type Song } from '../lib/library'
-import { nowPlaying, play, setRadio, setResolver, setSourceOf } from '../lib/player'
+import { nowPlaying, play, setLocalizer, setRadio, setResolver, setSourceOf } from '../lib/player'
+import { localizer } from '../lib/localize'
 import { radioSongs } from '../lib/radio'
 import { listKey } from '../lib/sources'
 import { control, startConnect, stopConnect, type Me } from '../lib/connect'
@@ -302,6 +303,8 @@ const props = defineProps<{
   cloudName?: string
   /** where the music is, in words (default «tu nube»; an app with its own engine: «este equipo») */
   where?: string
+  /** this device, in words («este teléfono»; default «este equipo»; the web keeps nothing: '') */
+  here?: string
   /** songs of the device under this folder are the server's too (an app's engine downloads there): not twice */
   deviceAlso?: string
   /** a link out of the app (the web: back to the cloud's files) */
@@ -330,6 +333,9 @@ const offline = server ? props.offline || null : null
 const musicRoot = props.musicRoot || 'Música'
 const cloudName = props.cloudName || 'tu nube'
 const where = props.where || 'tu nube'
+/** this device in words; the cloud of a server in words, '' when what is downloaded stays here (pocket, the PC's engine) */
+const here = props.here ?? (device || offline ? 'este equipo' : '')
+const cloud = server && !pocket && !props.where?.startsWith('este') ? where : ''
 const rootPath = `/${musicRoot}`
 const state = createState()
 const mainEl = ref<HTMLElement>()
@@ -372,8 +378,8 @@ async function refreshDownloads() {
     state.downloads = d
     lastActive = new Set(d.active.map((r) => r.release_id))
     if (wasIdle && d.active.length) schedule()   // something started: follow it every few seconds from now
-    if (finished.length === 1) notify(`Ya está: «${finished[0].title}».`)
-    else if (finished.length > 1) notify(`Ya están ${finished.length} descargas.`)
+    if (finished.length === 1) notify(`Descargado: «${finished[0].title}».`)
+    else if (finished.length > 1) notify(`${finished.length} descargas terminadas.`)
     // Something started or ended: the counts on every page move too.
     if (before !== JSON.stringify(d.active.map((r) => [r.release_id, r.status]))) { refreshFollows(); refreshAlbums() }
   } catch (_) { /* the follows' error already shows */ }
@@ -391,7 +397,9 @@ const isHere = (v: View) => JSON.stringify(queryFromView(v)) === JSON.stringify(
 const loaded = computed(() => (server && !pocket ? state.loaded : !!device?.state.loaded))
 /** With a server, the artists of the cloud (followed or with music there); else this device's. */
 const artists = computed<Entry[]>(() => (server && !pocket
-  ? libraryArtists(state.follows, state.albums).map((a) => ({ key: `a${a.artist_id}`, name: a.name, note: a.note, picture: a.picture, view: { v: 'artist', id: a.artist_id } as View }))
+  ? libraryArtists(state.follows, state.albums).map((a) => ({ key: `a${a.artist_id}`, name: a.name, picture: a.picture, view: { v: 'artist', id: a.artist_id } as View,
+      // where their music is: the cloud (an artist downloaded with nothing there yet: on its way)
+      note: a.followed ? `Se descarga en ${where}${a.note ? ` · ${a.note}` : ''}` : `${a.note} · en ${where}` }))
   : device ? (device.state.tracks, device.artists).map((a) => ({ key: `l${a.name}`, name: a.name, picture: device.cover(a.cover),
       note: `${a.tracks.length} ${a.tracks.length === 1 ? 'canción' : 'canciones'}`, view: { v: 'lartist', name: a.name } as View })) : []))
 /** and those followed (saved.ts) or downloaded without having anything of theirs yet: they lead to their page */
@@ -401,8 +409,8 @@ function withFollowed(own: Entry[]): Entry[] {
   const there = new Set(own.map((e) => (e.view.v === 'artist' ? e.view.id : 0)))
   // without a server, this device's artists are by name: one followed who is here already is not twice
   const named = new Set(pocket ? own.map((e) => plain(e.name)) : [])
-  const downloading = pocket ? state.follows.map((f) => ({ id: f.artist_id, name: f.name, picture: f.picture, note: 'Descargando' })) : []
-  const followed = [...savedArtists.value.map((a) => ({ id: a.id, name: a.name, picture: a.picture, note: 'Siguiendo' })), ...downloading]
+  const downloading = pocket ? state.follows.map((f) => ({ id: f.artist_id, name: f.name, picture: f.picture, note: `Se descarga en ${where}` })) : []
+  const followed = [...savedArtists.value.map((a) => ({ id: a.id, name: a.name, picture: a.picture, note: 'Siguiendo · sin descargar' })), ...downloading]
     .filter((a) => !there.has(a.id) && !named.has(plain(a.name)) && !!there.add(a.id))
     .map((a) => ({ key: `a${a.id}`, name: a.name, note: a.note, picture: a.picture, view: { v: 'artist', id: a.id } as View }))
   return followed.length ? [...own, ...followed].sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' })) : own
@@ -413,8 +421,10 @@ const albums = computed<Entry[]>(() => (server
   : []))
 /** The server's playlists and the ones of this device; and the Deezer playlists saved. */
 const lists = computed<Entry[]>(() => [
-  ...state.playlists.map((p) => ({ key: `p${p.id}`, name: p.name, note: `${p.items} ${p.items === 1 ? 'elemento' : 'elementos'}`, view: { v: 'playlist', id: p.id } as View })),
-  ...mine.lists.map((l) => ({ key: `l${l.id}`, name: l.name, note: `${l.songs.length} ${l.songs.length === 1 ? 'canción' : 'canciones'}${server && !pocket ? ' · en este equipo' : ''}`,
+  ...state.playlists.map((p) => ({ key: `p${p.id}`, name: p.name, view: { v: 'playlist', id: p.id } as View,
+                                  note: `${p.items} ${p.items === 1 ? 'elemento' : 'elementos'}${p.download ? ` · se descarga en ${where}` : ''}` })),
+  // the lists kept on this device (with a server, said apart from the server's)
+  ...mine.lists.map((l) => ({ key: `l${l.id}`, name: l.name, note: `${l.songs.length} ${l.songs.length === 1 ? 'canción' : 'canciones'}${server && !pocket ? ` · lista de ${here}` : ''}`,
                               view: { v: 'llist', id: l.id } as View })),
   ...(server ? savedLists.value.map((l) => ({ key: `d${l.id}`, name: l.name, note: l.note || 'Lista de Deezer', picture: l.picture, view: { v: 'dzlist', id: l.id } as View })) : [])
 ])
@@ -561,7 +571,7 @@ async function answerRemove(ok: boolean) {
   } catch (err: any) {
     notify(err?.message || String(err), true)
   }
-  notify(failed ? `Borradas ${gone.length}; ${failed} no se pudieron borrar.` : gone.length === 1 ? 'Borrada 1 canción.' : `Borradas ${gone.length} canciones.`, failed > 0)
+  notify(failed ? `Borradas ${gone.length}; ${failed} no se ${failed === 1 ? 'pudo' : 'pudieron'} borrar.` : gone.length === 1 ? 'Borrada 1 canción.' : `Borradas ${gone.length} canciones.`, failed > 0)
   removing.value = null
   r.resolve(gone.length > 0)
   await Promise.all([refreshFollows(), refreshDownloads(), refreshAlbums(), refreshPlaylists(), loadFolders()])
@@ -587,7 +597,7 @@ async function pruneFolders(paths: string[]) {
 }
 
 const library = reactive({ artists: allArtists, albums, lists, folders: computed(() => allFolders.value), loaded })
-provide(STORE, { api, server, pocket, device, engine, offline, musicRoot, cloudName, where, files, openFetch: props.openFetch || null, mini: props.miniWindow || null, library, state, refreshFollows, refreshPlaylists, refreshDownloads, go, view, notify, sl, remove })
+provide(STORE, { api, server, pocket, device, engine, offline, musicRoot, cloudName, where, here, cloud, files, openFetch: props.openFetch || null, mini: props.miniWindow || null, library, state, refreshFollows, refreshPlaylists, refreshDownloads, go, view, notify, sl, remove })
 
 // ---- folders of the music root (the music that is not by followed artist yet) ----
 const folders = ref<{ path: string; name: string }[]>([])
@@ -629,12 +639,14 @@ function openTab(t: Tab) {
 }
 function goBack() { if (history.length > 1) history.back(); else go({ v: 'home' }) }
 const pinned = computed(() => [
-  ...(server && !pocket && (soundliftState.url || soundliftState.unplaced) ? [{ key: 'soundlift', name: 'Descargar música', note: 'Pega enlaces o busca canciones sueltas', icon: 'rp-i-music', view: { v: 'soundlift' } as View }] : []),
+  ...(server && !pocket && (soundliftState.url || soundliftState.unplaced) ? [{ key: 'soundlift', name: 'Descargar por enlace', note: 'Pega enlaces o busca canciones sueltas', icon: 'rp-i-music', view: { v: 'soundlift' } as View }] : []),
   ...(server && !pocket ? [{ key: 'spotify', name: 'Traer tu Spotify', note: 'Tus listas y lo que sigues', icon: 'rp-i-up', view: { v: 'spotify' } as View }] : [])
 ])
 
 // ---- player: cloud path → playable URL ----
 setResolver((song) => files.play(song))
+// a song to listen to that one has (on this device, in the cloud, downloaded since): it plays from there
+setLocalizer(localizer(server ? api : null, device))
 // the radio, when the queue ends: songs like the last ones, of the library (and of the artists Deezer relates, if the
 // app can ask it)
 setRadio((seeds, exclude) => radioSongs(seeds, exclude, { api: server && !pocket ? api : undefined, device, artists: () => library.artists, fetcher: props.openFetch || null }))

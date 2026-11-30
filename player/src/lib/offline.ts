@@ -15,6 +15,9 @@ export interface OfflineBackend {
   get(paths: string[]): Promise<void>
   /** removes the copies (the cloud's songs stay) */
   remove(paths: string[]): Promise<void>
+  /** takes these out of the queue of copies (none: all of it); the one being copied finishes. An app older than this
+   *  page does not know how: it is missing then */
+  cancel?(paths: string[]): Promise<void>
   /** `done` of `total` in the queue; `path`: the copy just made */
   onProgress(fn: (p: { done: number; total: number; path?: string | null; error?: string | null }) => void): () => void
 }
@@ -64,6 +67,20 @@ export class Offline {
     return missing.length
   }
 
+  /** Whether the copies on their way can be stopped (the app knows how). */
+  get cancellable(): boolean { return !!this.backend.cancel }
+
+  /** Stops copying those (none given: all of it); what is copied already stays. The lists kept here that would ask
+   *  for them again are no longer kept (`lists`). */
+  async cancel(paths: (string | null | undefined)[] = [], lists: number[] = []): Promise<void> {
+    if (!this.backend.cancel) throw new Error('Esta versión de la app aún no sabe parar lo que está guardando: actualízala.')
+    const list = paths.filter((p): p is string => !!p)
+    for (const id of lists) this.setKept(id, false)
+    await this.backend.cancel(list)
+    if (list.length) list.forEach((p) => this.state.queued.delete(p))
+    else this.state.queued.clear()
+  }
+
   async remove(paths: (string | null | undefined)[]): Promise<void> {
     const list = paths.filter((p): p is string => !!p)
     await this.backend.remove(list)
@@ -80,7 +97,7 @@ export class Offline {
   async syncKept(api: Api): Promise<void> {
     for (const id of [...this.state.kept]) {
       try {
-        const songs = playlistSongs((await api.playlist(id)).songs).map((s) => s.path)
+        const songs = playlistSongs((await api.playlist(id)).songs, false).map((s) => s.path)
         await this.check(songs)
         await this.download(songs)
       } catch (err: any) {

@@ -39,7 +39,7 @@
       <span class="rp-toggle-text">
         <strong>Salida</strong>
         <small class="rp-muted">Para elegir por dónde suena (altavoces, cascos…), el sistema da sus nombres solo si se permite el micrófono.
-          No se graba nada: se suelta al momento.<template v-if="refused"> No se permitió.</template></small>
+          No se graba nada: el micrófono se suelta al instante.<template v-if="refused"> No se permitió.</template></small>
       </span>
       <button class="rp-btn" :disabled="asking" @click="unlock"><span v-if="asking" class="rp-spin"></span> Ver mis salidas</button>
     </div>

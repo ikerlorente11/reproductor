@@ -199,6 +199,8 @@ export interface PlaylistSummary {
   items: number
   in_navidrome: boolean
   nd_error: string | null
+  /** its «Descargar»: what it has is downloaded (else it is only listened to, what is not here from YouTube Music) */
+  download?: boolean
 }
 
 export interface PlaylistEntry {
@@ -216,8 +218,10 @@ export interface PlaylistEntry {
   new_too: boolean
   /** an artist: their releases left out of the playlist */
   skip_releases: number[]
-  /** nothing of it is in the cloud yet */
+  /** nothing of it can play (not in the cloud, and the catalogue does not give it now) */
   pending: boolean
+  /** how many of its songs are not in the cloud (they play from YouTube Music) */
+  streamed?: number
 }
 
 export interface PlaylistSong {
@@ -235,6 +239,8 @@ export interface PlaylistSong {
   /** the album it is on, and the Deezer song */
   album_id?: number | null
   track_id?: number | null
+  /** not in the cloud: it plays from YouTube Music (`path` is empty) */
+  stream?: boolean
 }
 
 /** A playlist holding something: by itself (`own`, or `file` in an old folder list: out by `item_id`), or a song that
@@ -463,6 +469,10 @@ export class Api {
   createPlaylist(name: string) { return this.call<Playlist>('/api/playlists', { method: 'POST', body: JSON.stringify({ name }) }) }
   renamePlaylist(id: number, name: string) { return this.call<Playlist>(`/api/playlists/${id}`, { method: 'PUT', body: JSON.stringify({ name }) }) }
   deletePlaylist(id: number) { return this.call<{ removed: number }>(`/api/playlists/${id}`, { method: 'DELETE' }) }
+  /** A list's «Descargar»: on, what it has is downloaded (and what comes into it); off, it is only listened to. */
+  setPlaylistDownload(id: number, on: boolean) {
+    return this.call<Playlist>(`/api/playlists/${id}/download`, { method: 'PUT', body: JSON.stringify({ on }) })
+  }
   /** `skipReleases`: an artist's releases left out; `exclude`: a release's songs left out. */
   addToPlaylist(id: number, kind: ItemKind, deezerId: number,
                 { newToo = true, skipReleases = [], exclude = [] }: { newToo?: boolean; skipReleases?: number[]; exclude?: { key: string; title: string }[] } = {}) {
@@ -486,6 +496,10 @@ export class Api {
   }
   release(id: number) { return this.call<ReleaseDetail>(`/api/releases/${id}`) }
   downloads() { return this.call<Downloads>('/api/downloads') }
+  /** For each song of the catalogue, the user's file of it (null: they do not have it): to play it from there. */
+  have(songs: { id: number; title: string; artist: string; album: string; duration: number; isrc: string | null }[]) {
+    return this.call<(HeldFile | null)[]>('/api/have', { method: 'POST', body: JSON.stringify({ songs }) })
+  }
   // ---- what the user listened to, on any of their devices, and where each device left its playback ----
   addPlay(song: object, at: number, device: string) {
     return this.call<{ at: number }>('/api/plays', { method: 'POST', body: JSON.stringify({ song, at, device }) })

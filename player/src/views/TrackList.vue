@@ -15,8 +15,9 @@
       </button>
       <span v-else class="rp-tplay rp-tnum">{{ i + 1 }}</span>
       <span class="rp-tinfo">
-        <span class="rp-ellipsis" @click="phone && !selecting && (t.have === 'done' || streams) && playHit(t)">{{ t.title }}</span>
+        <span class="rp-ellipsis" @click="phone && !selecting && (t.have === 'done' || streams) && playHit(t)"><PlaceMark v-if="!showArtist && !showAlbum" :place="ofHit(t)" class="rp-place-inline" />{{ t.title }}</span>
         <small v-if="showArtist || showAlbum" class="rp-muted rp-ellipsis">
+          <PlaceMark :place="ofHit(t)" />
           <a v-if="showArtist && t.artist_id" href="#" @click.prevent="go({ v: 'artist', id: t.artist_id })">{{ t.artist_name }}</a>
           <template v-if="showArtist && showAlbum && t.album_title"> · </template>
           <a v-if="showAlbum && t.album_id" href="#" @click.prevent="go({ v: 'release', id: t.album_id })">{{ t.album_title }}</a>
@@ -25,14 +26,13 @@
       <span v-if="!selecting" class="rp-tright">
         <span v-if="t.have === 'coming'" class="rp-badge rp-badge-wanted rp-badge-progress" :title="comingText(t)">
           <i v-if="comingPct(t) !== null" :style="{ width: comingPct(t) + '%' }"></i><span>{{ comingText(t) }}</span></span>
-        <button v-else-if="!t.have" class="rp-mini" title="Bajar esta canción" :disabled="busy.has(t.id)" @click="download(t)">
-          <span v-if="busy.has(t.id)" class="rp-spin"></span><template v-else><i class="rp-i rp-i-cloud-down" aria-hidden="true"></i></template>
+        <button v-else-if="!t.have" class="rp-mini" :title="downloadTitle" :aria-label="downloadTitle" :disabled="busy.has(t.id)" @click="download(t)">
+          <span v-if="busy.has(t.id)" class="rp-spin"></span><template v-else><i :class="['rp-i', cloud ? 'rp-i-cloud-down' : 'rp-i-download']" aria-hidden="true"></i></template>
         </button>
-        <AddToPlaylist kind="song" :id="t.id" small class="rp-hover" @added="!t.have && emit('changed')" />
+        <AddToPlaylist kind="song" :id="t.id" :songs="playableSongs([t], true)" small class="rp-hover" @added="!t.have && emit('changed')" />
         <button v-if="t.have === 'done' && t.file" class="rp-mini rp-hover rp-mini-danger" :title="`Borrar esta canción de ${where}`" aria-label="Borrar esta canción" @click="removeSong(t)">
           <i class="rp-i rp-i-delete" aria-hidden="true"></i>
         </button>
-        <span v-if="offline?.has(t.file?.path)" class="rp-muted rp-tiny" title="En este equipo: suena sin conexión"><i class="rp-i rp-i-computer" aria-hidden="true"></i></span>
         <span v-if="showDate" class="rp-muted rp-small rp-tdate">{{ fmtDate((t as any).date) }}</span>
         <span class="rp-muted rp-small rp-tdur">{{ fmtTime(t.duration) }}</span>
         <button v-if="phone" class="rp-mini rp-tmore" aria-label="Más opciones" @click.stop="toggleRow"><i class="rp-i rp-i-more" aria-hidden="true"></i></button>
@@ -40,6 +40,7 @@
       <span v-else class="rp-tright"><span class="rp-muted rp-small rp-tdur">{{ fmtTime(t.duration) }}</span></span>
     </li>
   </ol>
+  <PlaceLegend v-if="!selecting" :places="hits.map(ofHit)" />
   <SelectionBar v-if="selecting" :count="picked.size" :total="held.length" :label="picked.size === 1 ? 'canción seleccionada' : 'canciones seleccionadas'"
                 @all="held.forEach((t) => picked.add(t.id))" @none="picked.clear()" @cancel="stopSelecting" @delete="removePicked" />
   </div>
@@ -54,11 +55,16 @@ import { useStore } from '../lib/store'
 import AddToPlaylist from './AddToPlaylist.vue'
 import { isPhone as phone, toggleRow } from '../lib/phone'
 import SelectionBar from './SelectionBar.vue'
+import PlaceMark, { usePlaces } from './PlaceMark.vue'
+import PlaceLegend from './PlaceLegend.vue'
 
 /** Songs of the catalogue (an album, a Deezer playlist, search results), each with what I have of it. */
 const props = withDefaults(defineProps<{ hits: TrackHit[]; showArtist?: boolean; showAlbum?: boolean; showDate?: boolean }>(), { showArtist: false, showAlbum: false, showDate: false })
 const emit = defineEmits<{ changed: [] }>()
-const { api, state, go, notify, refreshFollows, refreshDownloads, remove, where, offline, files } = useStore()
+const { api, state, go, notify, refreshFollows, refreshDownloads, remove, where, offline, files, cloud, here } = useStore()
+const { ofHit } = usePlaces()
+/** where «bajar» takes a song: the server's cloud (it plays on every device), or this device (no server) */
+const downloadTitle = cloud ? `Descargar a ${cloud}: sonará en todos tus dispositivos` : `Descargar a ${here || where}: sonará sin conexión`
 const busy = reactive(new Set<number>())
 
 // ---- choosing several songs to delete them at once (shift-click takes the stretch in between) ----
@@ -95,7 +101,7 @@ function downloadOf(t: TrackHit): Release | undefined {
   return active.find((r) => r.release_id === -t.id || r.track_id === t.id) || active.find((r) => !!t.album_id && r.release_id === t.album_id)
 }
 const comingPct = (t: TrackHit) => { const r = downloadOf(t); return r ? downloadState(r).pct : null }
-const comingText = (t: TrackHit) => { const r = downloadOf(t); return (r && downloadState(r).text) || 'bajando' }
+const comingText = (t: TrackHit) => { const r = downloadOf(t); return (r && downloadState(r).text) || 'descargándose' }
 // One of them finished (it left the downloads on their way): the list asks again what I have.
 const arriving = computed(() => props.hits.filter((t) => t.have === 'coming').map((t) => downloadOf(t)?.release_id ?? 'x').join())
 watch(arriving, (now, before) => { if (before && now !== before) emit('changed') })
@@ -122,7 +128,7 @@ async function download(t: TrackHit) {
   busy.add(t.id)
   try {
     await api.downloadSong(t.id)
-    notify(`Bajando «${t.title}».`)
+    notify(`Descargando «${t.title}» a ${cloud || here || where}.`)
     emit('changed')
     refreshFollows()
     refreshDownloads()

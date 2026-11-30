@@ -14,9 +14,9 @@
         <ul>
           <li v-if="imp.applied.playlists_created">{{ plural(imp.applied.playlists_created, 'lista nueva', 'listas nuevas') }}</li>
           <li v-if="imp.applied.playlists_updated">{{ plural(imp.applied.playlists_updated, 'lista ya importada, puesta al día', 'listas ya importadas, puestas al día') }}</li>
-          <li>{{ plural(imp.applied.songs_added, 'canción añadida', 'canciones añadidas') }} a las listas: lo que no tengas se va bajando solo (míralo en <a href="#" @click.prevent="go({ v: 'downloads' })">Descargas</a>).</li>
-          <li v-if="imp.applied.follows || imp.applied.already_followed">{{ plural(imp.applied.follows, 'artista seguido', 'artistas seguidos') }}<template v-if="imp.applied.already_followed"> ({{ imp.applied.already_followed }} ya los seguías: se quedan como estaban)</template></li>
-          <li v-if="imp.applied.albums">{{ plural(imp.applied.albums, 'disco guardado en cola', 'discos guardados en cola') }}</li>
+          <li>{{ plural(imp.applied.songs_added, 'canción añadida', 'canciones añadidas') }} a las listas: suenan ya, aunque no las tengas; para descargar una lista, activa «Descargar en tu nube» en su menú «⋯».</li>
+          <li v-if="imp.applied.follows || imp.applied.already_followed">{{ plural(imp.applied.follows, 'artista que se descarga', 'artistas que se descargan') }}<template v-if="imp.applied.already_followed"> ({{ imp.applied.already_followed }} ya se descargaban: se quedan como estaban)</template></li>
+          <li v-if="imp.applied.albums">{{ plural(imp.applied.albums, 'disco puesto a descargar', 'discos puestos a descargar') }}</li>
           <li v-if="imp.applied.albums_failed" class="rp-sl-bad">{{ plural(imp.applied.albums_failed, 'disco no se pudo pedir', 'discos no se pudieron pedir') }} a Deezer</li>
         </ul>
       </div>
@@ -51,7 +51,7 @@
 
     <!-- 2b. Importing -->
     <template v-else-if="imp.status === 'applying'">
-      <p>Importando: creando las listas, siguiendo a los artistas y poniendo en cola los discos…</p>
+      <p>Importando: creando las listas y poniendo a descargar los artistas y los discos elegidos…</p>
       <div class="rp-dl-bar rp-sp-bar" role="progressbar" :aria-valuenow="pct" aria-valuemin="0" aria-valuemax="100">
         <i :style="{ width: pct + '%' }"></i>
       </div>
@@ -102,7 +102,7 @@
       <!-- artists -->
       <section v-else-if="tab === 'artists'" class="rp-section">
         <p class="rp-muted rp-small">
-          Qué bajar de cada artista que sigues en Spotify. «Solo lo nuevo» no baja nada ahora: solo lo que saquen a partir de hoy.
+          Qué descargar de cada artista que sigues en Spotify. «Solo lo nuevo» no descarga nada ahora: solo lo que saquen a partir de hoy.
           <strong>Toda la discografía: unos {{ fmtBytes(s.artists_bytes) }}</strong> de {{ fmtBytes(imp.free_bytes) }} libres.
         </p>
         <div class="rp-sp-all">
@@ -118,7 +118,7 @@
                 <strong class="rp-ellipsis">{{ a.name }}</strong>
                 <small class="rp-muted rp-ellipsis">
                   <template v-if="a.status === 'found'">{{ a.match?.albums || 0 }} lanzamientos en Deezer<template v-if="a.mode === 'all'"> · unos {{ fmtBytes((a.match?.albums || 0) * imp.album_bytes) }}</template></template>
-                  <template v-else-if="a.status === 'skipped'">No se sigue</template>
+                  <template v-else-if="a.status === 'skipped'">No se descarga</template>
                   <template v-else>{{ a.candidates.length ? 'No está claro cuál es: elige' : 'No está en Deezer' }}</template>
                 </small>
               </span>
@@ -132,11 +132,11 @@
             <ul v-if="a.status === 'doubtful' || (a.status === 'missing' && a.candidates.length)" class="rp-sl-cands">
               <li v-for="c in a.candidates" :key="c.id">
                 <img v-if="c.picture" :src="c.picture" alt="" class="rp-sl-cover rp-sp-round" loading="lazy" />
-                <span class="rp-sl-main"><span class="rp-ellipsis">{{ c.name }}</span><small class="rp-muted">{{ fmtFans(c.fans) }} · {{ c.albums || 0 }} lanzamientos</small></span>
+                <span class="rp-sl-main"><span class="rp-ellipsis">{{ c.name }}</span><small class="rp-muted">{{ fmtFans(c.fans) }} · {{ c.albums || 0 }} {{ c.albums === 1 ? 'lanzamiento' : 'lanzamientos' }}</small></span>
                 <a :href="`https://www.deezer.com/artist/${c.id}`" target="_blank" rel="noopener" class="rp-btn rp-small">Deezer ↗</a>
                 <button class="rp-btn rp-small rp-primary" :disabled="busy" @click="pick('artist', a, c.id)">Es este</button>
               </li>
-              <li><button class="rp-btn rp-small" :disabled="busy" @click="pick('artist', a, null)">Ninguno: no seguirlo</button></li>
+              <li><button class="rp-btn rp-small" :disabled="busy" @click="pick('artist', a, null)">Ninguno: no traerlo</button></li>
             </ul>
           </li>
         </ul>
@@ -144,11 +144,11 @@
 
       <!-- saved albums -->
       <section v-else-if="tab === 'albums'" class="rp-section">
-        <p class="rp-muted rp-small">Los discos que guardaste en Spotify, para bajarlos sin seguir al artista. Los marcados: unos {{ fmtBytes(s.albums_bytes) }}.</p>
+        <p class="rp-muted rp-small">Los discos que guardaste en Spotify, para descargarlos sin descargar a todo el artista. Los marcados: unos {{ fmtBytes(s.albums_bytes) }}.</p>
         <ul class="rp-sl-list">
           <li v-for="al in data.albums" :key="al.uri" class="rp-sl-item">
             <div class="rp-sl-row rp-sp-row" :class="{ 'rp-sp-off': !al.download || al.status !== 'found' }">
-              <input v-if="al.status === 'found'" type="checkbox" class="rp-sp-check" :checked="al.download" :aria-label="`Bajar ${al.title}`"
+              <input v-if="al.status === 'found'" type="checkbox" class="rp-sp-check" :checked="al.download" :aria-label="`Descargar ${al.title}`"
                      @change="choose({ albums: { [al.uri]: { download: ($event.target as HTMLInputElement).checked } } }, () => (al.download = !al.download))" />
               <img v-if="al.match?.cover" :src="al.match.cover" alt="" class="rp-sl-cover" loading="lazy" />
               <span class="rp-sl-main">
@@ -160,7 +160,7 @@
             <ul v-if="al.status === 'doubtful' || (al.status === 'missing' && al.candidates.length)" class="rp-sl-cands">
               <li v-for="c in al.candidates" :key="c.id">
                 <img v-if="c.cover" :src="c.cover" alt="" class="rp-sl-cover" loading="lazy" />
-                <span class="rp-sl-main"><span class="rp-ellipsis">{{ c.title }}</span><small class="rp-muted">{{ [c.artist_name, c.date?.slice(0, 4), c.tracks ? `${c.tracks} canciones` : ''].filter(Boolean).join(' · ') }}</small></span>
+                <span class="rp-sl-main"><span class="rp-ellipsis">{{ c.title }}</span><small class="rp-muted">{{ [c.artist_name, c.date?.slice(0, 4), c.tracks ? `${c.tracks} ${c.tracks === 1 ? 'canción' : 'canciones'}` : ''].filter(Boolean).join(' · ') }}</small></span>
                 <a :href="`https://www.deezer.com/album/${c.id}`" target="_blank" rel="noopener" class="rp-btn rp-small">Deezer ↗</a>
                 <button class="rp-btn rp-small rp-primary" :disabled="busy" @click="pick('album', al, c.id)">Es este</button>
               </li>
@@ -227,10 +227,10 @@
         <h2 class="rp-h2">Importar</h2>
         <ul class="rp-sp-plan">
           <li>{{ plural(chosenLists.length, 'lista', 'listas') }} con {{ plural(chosenSongs, 'canción encontrada', 'canciones encontradas') }}<template v-if="pendingSongs.length"> (las {{ pendingSongs.length }} por revisar se quedan fuera si no las decides)</template></li>
-          <li>{{ plural(followed.length, 'artista a seguir', 'artistas a seguir') }}<template v-if="followed.some((a) => a.mode === 'all')">: con toda la discografía, unos {{ fmtBytes(s.artists_bytes) }}</template></li>
-          <li>{{ plural(chosenAlbums.length, 'disco guardado a bajar', 'discos guardados a bajar') }}<template v-if="chosenAlbums.length">, unos {{ fmtBytes(s.albums_bytes) }}</template></li>
+          <li>{{ plural(followed.length, 'artista a descargar', 'artistas a descargar') }}<template v-if="followed.some((a) => a.mode === 'all')">: con toda la discografía, unos {{ fmtBytes(s.artists_bytes) }}</template></li>
+          <li>{{ plural(chosenAlbums.length, 'disco a descargar', 'discos a descargar') }}<template v-if="chosenAlbums.length">, unos {{ fmtBytes(s.albums_bytes) }}</template></li>
         </ul>
-        <p class="rp-muted rp-small">Lo que ya tengas no se baja otra vez, y si repites la importación más adelante, se añade lo nuevo a las mismas listas.</p>
+        <p class="rp-muted rp-small">Lo que ya tengas no se descarga otra vez, y si repites la importación más adelante, se añade lo nuevo a las mismas listas.</p>
         <div class="rp-chips">
           <button v-if="!confirming" class="rp-btn rp-primary" :disabled="busy" @click="confirming = true">Importar</button>
           <template v-else>
@@ -259,7 +259,7 @@ const MODES: { id: Mode | 'none'; label: string }[] = [
   { id: 'all', label: 'Toda la discografía' },
   { id: 'since', label: 'Desde un año' },
   { id: 'new', label: 'Solo lo nuevo' },
-  { id: 'none', label: 'No seguir' }
+  { id: 'none', label: 'No descargar' }
 ]
 const PAGE = 50
 

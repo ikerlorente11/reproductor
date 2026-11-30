@@ -3,7 +3,7 @@
     <header class="rp-page-head">
       <h1 class="rp-h1">{{ greeting }}</h1>
       <span class="rp-grow"></span>
-      <button v-if="state.follows.length" class="rp-btn" :disabled="checking" title="Mirar ya si tus artistas han sacado algo" @click="checkNow">
+      <button v-if="state.follows.length" class="rp-btn" :disabled="checking" title="Mirar ya si los artistas que descargas han sacado algo" @click="checkNow">
         <span v-if="checking" class="rp-spin"></span> <i class="rp-i rp-i-refresh" aria-hidden="true"></i> Buscar novedades
       </button>
     </header>
@@ -18,7 +18,7 @@
       <a v-if="totals.downloading || totals.wanted || totals.checking" href="#" class="rp-strip" title="Ver las descargas" @click.prevent="go({ v: 'downloads' })">
         <span class="rp-spin"></span>
         <span>
-          <template v-if="totals.downloading">Bajando {{ totals.downloading }} {{ totals.downloading === 1 ? 'disco' : 'discos' }}</template>
+          <template v-if="totals.downloading">Descargando {{ totals.downloading }} {{ totals.downloading === 1 ? 'disco' : 'discos' }}</template>
           <template v-if="totals.downloading && totals.wanted"> · </template>
           <template v-if="totals.wanted">{{ totals.wanted }} en espera</template>
           <template v-if="totals.checking"><template v-if="totals.downloading || totals.wanted"> · </template>buscando los discos de {{ totals.checking }} {{ totals.checking === 1 ? 'artista' : 'artistas' }}</template>
@@ -26,7 +26,7 @@
       </a>
 
       <section v-if="failed.length" class="rp-section">
-        <h2 class="rp-h2">No se pudieron bajar</h2>
+        <h2 class="rp-h2">No se pudieron descargar</h2>
         <div class="rp-grid">
           <ReleaseCard v-for="r in failed" :key="r.release_id" :release="r" show-artist @open="go({ v: 'release', id: albumOf(r) })">
             <button class="rp-btn rp-small" @click="retry(r)">Reintentar</button>
@@ -38,9 +38,9 @@
 
       <!-- before anything was listened to, what came in last -->
       <section v-if="!hasFavorites" class="rp-section">
-        <h2 class="rp-h2">Lo último en tu biblioteca</h2>
+        <h2 class="rp-h2">Descargado hace poco</h2>
         <p v-if="loading" class="rp-muted"><span class="rp-spin"></span> Cargando…</p>
-        <p v-else-if="!recent.length" class="rp-muted">Aún no ha terminado de bajarse ningún disco. Aparecerán aquí según vayan llegando.</p>
+        <p v-else-if="!recent.length" class="rp-muted">Aún no has descargado ningún disco a tu nube. Aparecerán aquí cuando lo hagas (para escucharlos no hace falta).</p>
         <div v-else class="rp-grid">
           <ReleaseCard v-for="r in recent" :key="r.release_id" :release="r" show-artist :badge="false"
                        @open="go({ v: 'release', id: albumOf(r) })" @play="playRelease(r)" />
@@ -53,7 +53,7 @@
       </section>
 
       <section v-if="state.follows.length" class="rp-section">
-        <h2 class="rp-h2">Tus artistas</h2>
+        <h2 class="rp-h2">Artistas que descargas</h2>
         <div class="rp-grid rp-grid-artists">
           <a v-for="f in state.follows" :key="f.artist_id" href="#" class="rp-artist-card" @click.prevent="go({ v: 'artist', id: f.artist_id })">
             <img v-if="f.picture" :src="f.picture" alt="" loading="lazy" />

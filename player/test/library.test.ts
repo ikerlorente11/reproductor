@@ -19,7 +19,7 @@ assert.deepEqual(groups[3].releases.map((r) => r.release_id), [4, 5])
 assert.deepEqual(groupReleases([]), [])
 
 // Badges.
-assert.deepEqual(statusLabel({ status: 'skipped', reason: 'ya está en «Disco»' }), { text: 'No se baja', hint: 'ya está en «Disco»' })
+assert.deepEqual(statusLabel({ status: 'skipped', reason: 'ya está en «Disco»' }), { text: 'No se descarga', hint: 'ya está en «Disco»' })
 assert.equal(statusLabel({ status: 'wanted', reason: '', attempts: 1, error: 'sin fuentes' }).text, 'Reintentará')
 assert.equal(statusLabel({ status: 'failed', reason: '', error: 'sin fuentes' }).hint, 'sin fuentes')
 assert.equal(statusLabel({ status: 'done', reason: 'discografía' }).hint, '')
@@ -54,13 +54,13 @@ assert.deepEqual(queueFrom([], null, true), { queue: [], index: -1 })
 // Sidebar activity and the poll's pace.
 const follow = (counts: object, checked: number | null = 1) => ({ artist_id: 1, name: 'A', checked, counts }) as any
 assert.equal(followActivity(follow({}, null)), 'Buscando sus discos…')
-assert.equal(followActivity(follow({ downloading: 2, wanted: 3, done: 4 })), '5 por bajar')
+assert.equal(followActivity(follow({ downloading: 2, wanted: 3, done: 4 })), '5 por descargar')
 assert.equal(followActivity(follow({ failed: 1, done: 4 })), '1 con fallos')
 assert.equal(followActivity(follow({ done: 4 })), '')
 assert.equal(isBusy([follow({ done: 4 })]), false)
 assert.equal(isBusy([follow({ done: 4 }), follow({ wanted: 1 })]), true)
 
-assert.equal(rulesSummary({ mode: 'all', since_year: null, types: ['album', 'ep', 'single'] }), 'Álbumes, ep y sencillos: toda la discografía')
+assert.equal(rulesSummary({ mode: 'all', since_year: null, types: ['album', 'ep', 'single'] }), 'Álbumes, EP y sencillos: toda la discografía')
 assert.equal(rulesSummary({ mode: 'since', since_year: 2015, types: ['album'] }), 'Álbumes desde 2015')
 
 // The page lives in the URL.
@@ -87,7 +87,7 @@ const lib = libraryArtists([follow({ downloading: 1 }), { ...follow({}), artist_
   { ...rel(5, 'album', '2022', { status: 'wanted' }), artist_id: 4, artist_name: 'amaral' },
 ])
 assert.deepEqual(lib.map((a) => [a.name, a.followed, a.note]), [
-  ['A', true, '1 por bajar'], ['amaral', false, '1 por bajar'], ['Barón Rojo', false, '2 discos · 1 canción'], ['Zeta', true, '']])
+  ['A', true, '1 por descargar'], ['amaral', false, '1 por descargar'], ['Barón Rojo', false, '2 discos · 1 canción'], ['Zeta', true, '']])
 assert.equal(lib[2].picture, 'c.jpg')
 
 console.log('library: ok')

@@ -1,7 +1,7 @@
 <template>
   <div class="rp-rules">
     <fieldset class="rp-fieldset">
-      <legend>Qué bajar</legend>
+      <legend>Qué descargar</legend>
       <label v-for="m in MODES" :key="m.value" class="rp-radio">
         <input v-model="rules.mode" type="radio" :value="m.value" />
         <span>{{ m.label }}<br /><small class="rp-muted">{{ m.hint }}</small></span>
@@ -17,7 +17,7 @@
           <input v-model="rules.types" type="checkbox" :value="t.value" /> {{ t.label }}
         </label>
       </div>
-      <small class="rp-muted">Un sencillo que también está en un disco no se baja dos veces.</small>
+      <small class="rp-muted">Un sencillo que también está en un disco no se descarga dos veces.</small>
     </fieldset>
     <div class="rp-rules-actions">
       <button class="rp-btn" @click="emit('cancel')">Cancelar</button>

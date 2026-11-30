@@ -39,7 +39,8 @@ export interface OutputEvents {
   slept?(): void
   /** where it sounds changed (the phone's speaker, its headphones, a Bluetooth device): a key and its name */
   output?(key: string, name: string): void
-  error?(message: string): void
+  /** it failed; `again`: asking its address again may help (the network, a signed address run out), not a broken file */
+  error?(message: string, again?: boolean): void
 }
 
 /** The sleep timer handed to an output that plays on by itself while the page sleeps: it stops at `at` (ms since 1970),
@@ -177,6 +178,13 @@ export function htmlOutput(): AudioOutput {
     // sounds is played again by `load`, whose play() fails)
     x.addEventListener('error', () => {
       const url = x.getAttribute('src') || ''
+      // the one that sounds could not go on loading (the player asks its song again if it had been sounding)
+      // (its address failing — the network, a signed one run out — not its file being broken, which would fail again)
+      if (x === a && url && on && x.played.length) {
+        const code = x.error?.code
+        on.error?.(x.error?.message || 'no se pudo cargar', code === 2 || code === 4)
+        return
+      }
       if (x !== spare || !gains.has(x) || !url || !outside(url)) return
       noCors.add(originOf(url))
       empty(spare)
@@ -314,6 +322,8 @@ let changedAt = 0
 let heard = 0
 let lastTick = 0
 let counted = false
+/** the current song has really sounded (its address worked): one that stops loading later is asked for again */
+let sounded = false
 
 // ---- the session: queue, song and second kept in this browser, so a reload or another day goes on from there ----
 const SESSION = 'reproductor.session'
@@ -351,6 +361,73 @@ export const hasNext = computed(() => state.index < state.queue.length - 1 || (s
 
 export function setResolver(fn: (song: Song) => Promise<Resolved>) { resolver = fn }
 
+// ---- a song to listen to (from YouTube Music) that one has after all: it plays from one's own copy, sooner ----
+/** For songs to listen to (`stream`), the user's own copy of each, or null (the app knows where: this device's music,
+ *  the cloud of its server, what it downloaded). */
+export type Localizer = (songs: Song[]) => Promise<(Song | null)[]>
+let localizer: Localizer | null = null
+/** What was asked for each song to listen to (by its key), and when; one not had is asked again after a while (it may
+ *  have come down meanwhile). */
+const owned = new Map<string, { found: Promise<Song | null>; at: number }>()
+const ASK_AGAIN = 5 * 60 * 1000
+/** How long a song about to play waits to know whether one has it (then it plays from YouTube Music). */
+const OWN_WAIT = 1500
+export function setLocalizer(fn: Localizer | null) {
+  localizer = fn
+  owned.clear()
+  localizeQueue()
+}
+/** The user's own copies of those songs (by their key): asked once for all of them, what is not known yet. */
+function ownCopies(songs: Song[]): Promise<Map<string, Song>> {
+  const out = new Map<string, Song>()
+  if (!localizer) return Promise.resolve(out)
+  const now = Date.now()
+  /** the songs not known yet, each with how to settle what was found */
+  const ask: { song: Song; give: (x: Song | null) => void }[] = []
+  const waits: Promise<void>[] = []
+  for (const s of songs) {
+    if (!s.stream) continue
+    let known = owned.get(s.key)
+    if (!known || now - known.at > ASK_AGAIN) {
+      let give!: (x: Song | null) => void
+      known = { found: new Promise<Song | null>((r) => { give = r }), at: now }
+      owned.set(s.key, known)
+      ask.push({ song: s, give })
+    }
+    waits.push(known.found.then((own) => { if (own) out.set(s.key, own) }))
+  }
+  for (let i = 0; i < ask.length; i += 200) {
+    const batch = ask.slice(i, i + 200)
+    localizer(batch.map((x) => x.song)).then((found) => batch.forEach((x, j) => x.give(found[j] || null)), () => {
+      batch.forEach((x) => { x.give(null); owned.delete(x.song.key) })   // no answer: asked again next time
+    })
+  }
+  return Promise.all(waits).then(() => out)
+}
+/** The song to play for `song`: the user's own copy if they have it (known within a moment), else itself. */
+async function ownOr(song: Song): Promise<Song> {
+  if (!song.stream || !localizer) return song
+  const found = await Promise.race([ownCopies([song]), new Promise<Map<string, Song>>((r) => setTimeout(() => r(new Map()), OWN_WAIT))])
+  return found.get(song.key) || song
+}
+/** The queue's songs to listen to that one has become those copies (the one playing goes on as it is). */
+let localizeTimer: ReturnType<typeof setTimeout> | null = null
+function localizeQueue() {
+  if (localizeTimer) clearTimeout(localizeTimer)
+  localizeTimer = setTimeout(async () => {
+    localizeTimer = null
+    if (!localizer || !state.queue.some((s) => s.stream)) return
+    const queue = state.queue
+    const own = await ownCopies(queue)
+    if (!own.size || state.queue !== queue) return
+    const playing = state.queue[state.index]
+    const next = queue.map((s) => (s === playing ? s : own.get(s.key) || s))
+    // only when something changed (else the queue set again would ask again, for ever)
+    if (next.some((s, j) => s !== queue[j])) state.queue = next
+  }, 400)
+}
+watch(() => state.queue, localizeQueue)
+
 /** Where a queue started now comes from, unless `play` is told: the app says (the page on screen). */
 let sourceOf: (() => PlaySource | null) | null = null
 export function setSourceOf(fn: () => PlaySource | null) { sourceOf = fn }
@@ -373,7 +450,7 @@ function el(): AudioOutput {
   audio.listen({
     time(t) {
       // listened: past half the song or 30 s of it (each play of it counts once)
-      if (t > lastTick && t - lastTick < 2) heard += t - lastTick
+      if (t > lastTick && t - lastTick < 2) { heard += t - lastTick; sounded = true }
       lastTick = t
       const song = state.queue[state.index]
       if (song && !counted && heard >= Math.min(30, (state.duration || 60) / 2)) { counted = true; recordPlay(song, state.source) }
@@ -392,8 +469,20 @@ function el(): AudioOutput {
     output(key, name) { setEqOutput(key, name) },
     moved(key) { moved(key) },
     resumed(key, seconds, at) { resumed(key, seconds, at) },
-    error(message) {
+    error(message, again) {
       const song = state.queue[state.index]
+      // it was sounding and its address stopped working (a signed one that ran out during a long pause, a network
+      // that came back): a new one, from the same second, once each time it sounds again (an output of its own,
+      // Android's, goes on by itself). Paused, it is asked for when ▶ is pressed.
+      if (song && again && sounded && !audio?.continuous) {
+        sounded = false
+        resumeAt = state.time
+        if (state.playing) { playAt(state.index); return }
+        audio?.clear()
+        current?.release?.()
+        current = null
+        return
+      }
       state.error = !song ? message : song.stream ? `No se pudo escuchar «${song.title}» desde YouTube Music: ${message}`
         : `No se pudo reproducir «${song.title}»: ${message}`
     }
@@ -532,7 +621,17 @@ async function measureAhead(mine: number) {
 /** A continuous output's window: the songs coming next are measured (a few, one after another); each one measured,
  *  the window is sent again with it. */
 const AHEAD = 3
+/** ms after a song starts before the songs of its window are measured */
+const MEASURE_AFTER = 6000
+/** not before this (ms since 1970): the song just started is loading */
+let measureFrom = 0
 function measureWindow(items: OutputItem[], index: number) {
+  const wait = measureFrom - Date.now()
+  if (wait > 0) {
+    const mine = seq
+    setTimeout(() => { if (mine === seq) measureWindow(items, index) }, wait)
+    return
+  }
   for (const it of items.slice(index, index + 1 + AHEAD)) {
     if (!it.url || analysisOf(it.key)) continue
     analyze(it.key, it.url, it.duration).then((a) => { if (a) refreshWindow() })
@@ -799,6 +898,7 @@ function moved(key: string) {
   heard = 0
   lastTick = 0
   counted = false
+  sounded = false
   mediaSong(state.queue[found])
   // a long song it went to by itself: where it was left (if it has only just started)
   const kept = keptPosition(state.queue[found])
@@ -824,7 +924,7 @@ function resumed(key: string, seconds: number, at: number) {
 
 /** Plays the queue's song `i`; true once it sounds (false: it failed, or the user moved on meanwhile). */
 async function playAt(i: number): Promise<boolean> {
-  const song = state.queue[i]
+  let song = state.queue[i]
   if (!song || !resolver) return false
   const a = el()
   // where it was left; a long one, where it was left last time; else where its sound starts (its silence skipped)
@@ -839,8 +939,19 @@ async function playAt(i: number): Promise<boolean> {
   heard = 0
   lastTick = from
   counted = false
+  sounded = false
   mediaSong(song)
   try {
+    // a song to listen to that one has: from one's own copy (it starts sooner), in its place in the queue
+    if (song.stream && localizer) {
+      const own = await ownOr(song)
+      if (mine !== seq) return false
+      if (own !== song && state.queue[i] === song) {
+        state.queue = state.queue.map((s, j) => (j === i ? own : s))
+        song = own
+        mediaSong(song)
+      }
+    }
     const resolved = takePreloaded(song) ?? await resolver(song)
     if (mine !== seq) { resolved.release?.(); return false }  // the user already moved on
     current?.release?.()
@@ -851,6 +962,8 @@ async function playAt(i: number): Promise<boolean> {
       win.items[win.index] = toItem(song, resolved.url, i)
       sentWindow = windowKeys(i)
       await a.load(win.items, win.index, from)
+      // measured once it has started (reading the whole song meanwhile would hold back its first seconds)
+      measureFrom = Date.now() + MEASURE_AFTER
       measureWindow(win.items, win.index)
     } else {
       await a.load([toItem(song, resolved.url, i)], 0, from)
@@ -862,7 +975,7 @@ async function playAt(i: number): Promise<boolean> {
     const status = err?.statusCode ?? err?.status ?? err?.response?.status
     const why = err?.name === 'NotAllowedError' ? 'el navegador no deja sonar una pestaña que no has tocado: pulsa ▶ en ella'
       : song.stream ? 'YouTube Music no la da ahora mismo (o no la encuentra)'
-      : status === 404 || /not found/i.test(String(err?.message)) ? 'la canción ya no está en tu nube'
+      : status === 404 || /not found/i.test(String(err?.message)) ? (song.device || song.path.startsWith('pocket:') ? 'el archivo ya no está en este dispositivo' : 'la canción ya no está en tu nube')
       : err?.message || String(err)
     if (mine === seq) state.error = `No se pudo reproducir «${song.title}»: ${why}`
     // a song to listen to that YouTube does not give: on with the next one, as the native player does (not when the

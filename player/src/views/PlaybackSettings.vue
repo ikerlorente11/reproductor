@@ -12,7 +12,7 @@
     <div class="rp-quality">
       <span class="rp-toggle-text">
         <strong>Calidad{{ phone ? ' con wifi' : '' }}</strong>
-        <small class="rp-muted">De Navidrome y Jellyfin: más baja gasta menos datos. Tu nube y lo guardado en el dispositivo suenan siempre en original (el servidor no las recodifica).</small>
+        <small class="rp-muted">Solo para Navidrome y Jellyfin: más baja gasta menos datos. Lo de tu nube y lo guardado en este dispositivo suena siempre en calidad original.</small>
       </span>
       <div class="rp-chips rp-eq-presets" role="radiogroup" aria-label="Calidad">
         <button v-for="q in QUALITIES" :key="q.key" :class="['rp-chip', { on: quality.wifi === q.key }]" role="radio" :aria-checked="quality.wifi === q.key"

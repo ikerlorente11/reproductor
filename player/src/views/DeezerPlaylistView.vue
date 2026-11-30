@@ -9,16 +9,19 @@
         <div class="rp-hero-text">
           <span class="rp-muted rp-small">Lista de Deezer<template v-if="list.owner"> · de {{ list.owner }}</template></span>
           <h1 class="rp-h1 rp-big">{{ list.title }}</h1>
-          <span class="rp-muted rp-small">{{ list.songs.length }} canciones · tienes {{ held }}<template v-if="coming"> · {{ coming }} bajando</template></span>
+          <span class="rp-muted rp-small">{{ list.songs.length }} {{ list.songs.length === 1 ? 'canción' : 'canciones' }}</span>
+          <span class="rp-muted rp-small rp-place-summary">{{ summary(list.songs.map(ofHit)) }}</span>
           <div class="rp-hero-actions">
             <button v-if="songs.length" class="rp-btn rp-primary rp-round-btn" :title="files?.stream ? 'Reproducir' : 'Reproducir lo que tienes'" @click="play(songs, null, false)"><i class="rp-i rp-i-play" aria-hidden="true"></i></button>
             <button v-if="songs.length" class="rp-act" title="Aleatorio" aria-label="Reproducir en orden aleatorio" @click="play(songs, null, true)"><i class="rp-i rp-i-shuffle" aria-hidden="true"></i></button>
-            <button :class="['rp-btn', 'rp-state', { on: saved }]" :title="saved ? 'Guardada en tu biblioteca. Pulsa para quitarla' : 'Guardar en tu biblioteca, sin bajarla'"
+            <button :class="['rp-btn', 'rp-state', { on: saved }]" :title="saved ? 'Guardada en tu biblioteca. Pulsa para quitarla' : 'Guardar en tu biblioteca, sin descargarla'"
                     @click="toggleSave">{{ saved ? 'Guardada' : 'Guardar' }}</button>
-            <button v-if="missing" class="rp-btn rp-primary" :disabled="busy" title="Cada canción que te falte, suelta (no se sigue a nadie)" @click="downloadAll">
-              <span v-if="busy" class="rp-spin"></span><i v-else class="rp-i rp-i-cloud-down" aria-hidden="true"></i> Bajar las que faltan ({{ missing }})
+            <button v-if="missing" class="rp-btn rp-primary" :disabled="busy" :title="`Descargar a ${where} las canciones que te faltan (solo esas, no a sus artistas)`" @click="downloadAll">
+              <span v-if="busy" class="rp-spin"></span><i v-else class="rp-i rp-i-cloud-down" aria-hidden="true"></i> Descargar las que faltan ({{ missing }})
             </button>
-            <button class="rp-act" :disabled="saving" title="Guardar como lista mía: se bajan las que falten y pasa a Navidrome" aria-label="Guardar como lista mía" @click="save">
+            <!-- without a server: its songs into a list of this device -->
+            <AddToDeviceList v-if="api.pocket" :songs="songs" what="sus canciones" />
+            <button v-else class="rp-act" :disabled="saving" title="Copiar a una lista tuya para poder cambiarla (suena entera; no se descarga hasta que lo actives)" aria-label="Copiar a una lista tuya" @click="save">
               <span v-if="saving" class="rp-spin"></span><i v-else class="rp-i rp-i-add-list" aria-hidden="true"></i>
             </button>
           </div>
@@ -38,10 +41,13 @@ import { playableSongs } from '../lib/library'
 import { play } from '../lib/player'
 import { useStore } from '../lib/store'
 import TrackList from './TrackList.vue'
+import AddToDeviceList from './AddToDeviceList.vue'
+import { usePlaces } from './PlaceMark.vue'
 
 /** A public Deezer playlist: play what I have of it, download the rest, keep it as a list of mine. */
 const props = defineProps<{ id: number }>()
-const { api, go, notify, refreshPlaylists, files } = useStore()
+const { api, go, notify, refreshPlaylists, files, where } = useStore()
+const { ofHit, summary } = usePlaces()
 const list = ref<DeezerPlaylistPage | null>(null)
 const error = ref('')
 const busy = ref(false)
@@ -73,7 +79,7 @@ async function downloadAll() {
   busy.value = true
   try {
     const { asked } = await api.downloadDeezerPlaylist(props.id)
-    notify(`Bajando ${asked} ${asked === 1 ? 'canción' : 'canciones'}.`)
+    notify(`Descargando ${asked} ${asked === 1 ? 'canción' : 'canciones'} a ${where}.`)
     await load()
   } catch (err: any) { notify(err?.message || String(err), true) } finally { busy.value = false }
 }
@@ -82,7 +88,7 @@ async function save() {
   try {
     const mine = await api.saveDeezerPlaylist(props.id)
     await refreshPlaylists()
-    notify(`Guardada como «${mine.name}». Se bajará lo que falte.`)
+    notify(`Copiada a «${mine.name}». Para descargarla, activa «Descargar en ${where}» en su menú «⋯».`)
     go({ v: 'playlist', id: mine.id })
   } catch (err: any) { notify(err?.message || String(err), true) } finally { saving.value = false }
 }

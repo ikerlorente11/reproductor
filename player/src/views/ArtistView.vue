@@ -28,14 +28,14 @@
             <button v-if="shownSongs.length" class="rp-act" title="Aleatorio" aria-label="Reproducir en orden aleatorio" @click="play(shownSongs, null, true)"><i class="rp-i rp-i-shuffle" aria-hidden="true"></i></button>
             <!-- following: in one's library (it plays without downloading anything); downloading is the cloud's button -->
             <button :class="['rp-btn', 'rp-state', { on: followed }]"
-                    :title="followed ? 'Lo sigues: está en tu biblioteca. Pulsa para dejar de seguirlo' : 'Seguir: a tu biblioteca, sin descargar nada'"
+                    :title="followed ? 'Lo sigues: está en tu biblioteca. Pulsa para dejar de seguirlo' : 'Seguir: lo pone en tu biblioteca, sin descargar nada'"
                     @click="toggleFollow">{{ followed ? 'Siguiendo' : 'Seguir' }}</button>
-            <button :class="['rp-act', { on: !!page.follow }]" :aria-expanded="editing" :aria-label="page.follow ? 'Descargando' : 'Descargar'"
-                    :title="page.follow ? `Descargando: se baja lo que saque a ${where}. Pulsa para cambiar qué se baja` : `Descargar su música a ${where} y lo nuevo que saque`"
+            <button :class="['rp-act', { on: !!page.follow }]" :aria-expanded="editing" :aria-label="page.follow ? 'Se descarga' : 'Descargar'"
+                    :title="page.follow ? `Se descarga en ${where}: su música y lo nuevo que saque. Pulsa para cambiar qué se descarga` : `Descargar su música a ${where}, y lo nuevo que saque`"
                     @click="editing = !editing"><i class="rp-i rp-i-cloud-down" aria-hidden="true"></i></button>
             <AddToPlaylist kind="artist" :id="page.id" :followed="!!page.follow" />
             <ActionMenu :items="[
-              { label: 'Qué se baja…', icon: 'rp-i-settings', if: !!page.follow, run: () => { editing = true } },
+              { label: 'Qué se descarga…', icon: 'rp-i-settings', if: !!page.follow, run: () => { editing = true } },
               { label: 'Seleccionar discos', note: 'Para borrar varios a la vez', icon: 'rp-i-select', if: deletable.length > 1 && !selecting, run: () => { selecting = true } },
               'sep',
               { label: 'Borrar todo lo suyo', note: `De ${where}`, icon: 'rp-i-delete', danger: true, if: songs.length > 0, run: removeAll },
@@ -49,11 +49,11 @@
                    @save="saveRules" @cancel="editing = false" />
 
       <p v-if="page.follow?.check_error" class="rp-banner rp-banner-error">La última revisión falló: {{ page.follow.check_error }}</p>
-      <p v-if="pending" class="rp-muted rp-small"><span class="rp-spin"></span> Mirando sus {{ page.releases.length }} lanzamientos para ver qué se bajaría…</p>
-      <p v-if="page.follow && page.follow.checked === null" class="rp-strip"><span class="rp-spin"></span> Buscando sus discos y decidiendo qué bajar…</p>
+      <p v-if="pending" class="rp-muted rp-small"><span class="rp-spin"></span> Mirando sus {{ page.releases.length }} lanzamientos para ver qué se descargaría…</p>
+      <p v-if="page.follow && page.follow.checked === null" class="rp-strip"><span class="rp-spin"></span> Buscando sus discos y decidiendo qué descargar…</p>
       <p v-else-if="!page.follow && !pending" class="rp-muted">
-        Así quedaría si lo descargas con las opciones de siempre. Los marcados «No se bajaría» son directos, recopilatorios o sencillos que ya están en un disco.
-        Sin descargarlo todo, puedes bajar solo los discos que quieras (↓ Bajar) o entrar en uno para elegir canciones.
+        <template v-if="streams">Todo lo suyo suena sin descargarlo. </template>Las marcas dicen qué descargaría «Descargar» (no descarga directos, recopilatorios
+        ni sencillos que ya están en un disco). Para un disco suelto, usa su botón «Descargar».
       </p>
       <p v-if="summary" class="rp-muted rp-small">{{ summary }}</p>
 
@@ -87,12 +87,12 @@
         <h2 class="rp-h2">{{ g.title }} <small class="rp-muted">{{ g.releases.length }}</small></h2>
         <div class="rp-grid">
           <ReleaseCard v-for="r in g.releases" :key="r.release_id" :release="r" :selecting="selecting" :selectable="selecting && isDeletable(r)"
-                       :selected="picked.has(r.release_id)" @open="go({ v: 'release', id: albumOf(r) })" @play="playRelease(r)" @select="pick(r)">
+                       :selected="picked.has(r.release_id)" :streams="streams" @open="go({ v: 'release', id: albumOf(r) })" @play="playRelease(r)" @select="pick(r)">
             <button v-if="!page.follow && r.status.startsWith('preview')" class="rp-btn rp-small" :disabled="busy === r.release_id"
-                    title="Bajar solo este disco, sin descargar todo lo del artista" @click="choose(r, 'download')"><i class="rp-i rp-i-cloud-down" aria-hidden="true"></i> Bajar</button>
+                    :title="`Descargar solo este disco a ${where}, sin descargar todo lo del artista`" @click="choose(r, 'download')"><i class="rp-i rp-i-cloud-down" aria-hidden="true"></i> Descargar</button>
             <template v-if="page.follow || !r.status.startsWith('preview')">
-              <button v-if="['skipped', 'failed'].includes(r.status)" class="rp-btn rp-small" :disabled="busy === r.release_id" @click="choose(r, 'download')"><i class="rp-i rp-i-cloud-down" aria-hidden="true"></i> Bajar</button>
-              <button v-if="r.status === 'wanted'" class="rp-btn rp-small" :disabled="busy === r.release_id" @click="choose(r, 'skip')">No bajar</button>
+              <button v-if="['skipped', 'failed'].includes(r.status)" class="rp-btn rp-small" :title="`Descargar este disco a ${where}`" :disabled="busy === r.release_id" @click="choose(r, 'download')"><i class="rp-i rp-i-cloud-down" aria-hidden="true"></i> Descargar</button>
+              <button v-if="r.status === 'wanted'" class="rp-btn rp-small" :disabled="busy === r.release_id" @click="choose(r, 'skip')">No descargar</button>
               <button v-if="r.manual && page.follow" class="rp-btn rp-small" title="Que decidan las reglas" :disabled="busy === r.release_id" @click="choose(r, 'auto')">Automático</button>
               <AddToPlaylist kind="release" :id="r.release_id" small />
             </template>
@@ -108,7 +108,7 @@
     <div v-if="askUnfollow" class="rp-modal" @click.self="askUnfollow = false">
       <div class="rp-dialog" role="dialog" aria-label="Dejar de descargar">
         <h2 class="rp-h2">¿Dejar de descargar a {{ page?.name }}?</h2>
-        <p>Lo que ya se ha bajado se queda en {{ where }}. Lo pendiente no se bajará y sus novedades tampoco. Si lo sigues, sigue en tu biblioteca.</p>
+        <p>Lo ya descargado se queda en {{ where }}; lo pendiente y lo nuevo que saque ya no se descargarán. Si lo sigues, seguirá en tu biblioteca.</p>
         <div class="rp-rules-actions">
           <button class="rp-btn" @click="askUnfollow = false">Cancelar</button>
           <button class="rp-btn rp-primary" @click="unfollow">Dejar de descargar</button>
@@ -242,7 +242,7 @@ const summary = computed(() => {
   const rs = page.value?.releases || []
   if (!page.value?.follow || !rs.length) return ''
   const n = (s: string) => rs.filter((r) => r.status === s).length
-  const parts = [[n('done'), 'bajados'], [n('downloading'), 'bajando'], [n('wanted'), 'en espera'], [n('failed'), 'con fallos'], [n('skipped'), 'que no se bajan']]
+  const parts = [[n('done'), 'descargados'], [n('downloading'), 'descargándose'], [n('wanted'), 'en espera'], [n('failed'), 'con fallos'], [n('skipped'), 'que no se descargan']]
   return parts.filter(([k]) => k).map(([k, t]) => `${k} ${t}`).join(' · ')
 })
 
@@ -295,7 +295,7 @@ async function removeAll() {
   if (!p) return
   const paths = p.releases.filter((r) => r.status === 'done').flatMap((r) => (r.files || []).map((f) => f.path))
   const done = await remove({ title: `¿Borrar la música de ${p.name}?`, paths, unfollow: p.follow ? p.id : undefined,
-                              detail: p.follow ? 'Además dejará de descargarse, para que no se vuelva a bajar.' : '' })
+                              detail: p.follow ? 'Además dejará de descargarse, para que no vuelva a descargarse.' : '' })
   if (done) await load()
 }
 // ---- following: in one's library, without downloading (saved.ts) ----
@@ -316,7 +316,7 @@ async function saveRules(rules: Rules) {
     await Promise.all([refreshFollows(), load()])
     // downloading an artist also puts them in one's library
     if (!was && page.value) setSaved('artist', page.value.id, true, { name: page.value.name, picture: page.value.picture, note: 'Artista' })
-    notify(was ? 'Hecho: se revisa ahora con las nuevas reglas.' : `Descargando a ${page.value?.name}: su música y lo nuevo que saque.`)
+    notify(was ? 'Hecho: se revisa ahora con las nuevas reglas.' : `Descargando a ${page.value?.name} en ${where}: su música y lo nuevo que saque.`)
   } catch (err: any) {
     notify(err?.message || String(err), true)
   } finally {
@@ -328,19 +328,27 @@ async function unfollow() {
   try {
     await api.unfollow(props.id)
     await Promise.all([refreshFollows(), load()])
-    notify(`Ya no se descarga lo nuevo de ${page.value?.name}.`)
+    notify(`Ya no se descarga ${page.value?.name}. Lo descargado se queda en ${where}.`)
   } catch (err: any) { notify(err?.message || String(err), true) }
 }
 async function choose(r: Release, choice: 'download' | 'skip' | 'auto') {
   busy.value = r.release_id
   try {
     await api.choose(r.release_id, choice)
+    if (choice === 'download') notify(`Descargando «${r.title}» a ${where}.`)
     await Promise.all([refreshFollows(), load()])
   } catch (err: any) { notify(err?.message || String(err), true) } finally { busy.value = null }
 }
-function playRelease(r: Release) {
-  const list = releaseSongs(r)
-  if (list.length) play(list, null, false)
+/** A release's ▶: downloaded, from the cloud; else (an app that can) its songs, those not here from YouTube Music. */
+async function playRelease(r: Release) {
+  const list = r.status === 'done' ? releaseSongs(r) : []
+  if (list.length) { play(list, null, false); return }
+  if (!streams.value || !albumOf(r)) return
+  try {
+    const songs = playableSongs((await api.album(albumOf(r))).songs, true)
+    if (songs.length) play(songs, null, false)
+    else notify(`«${r.title}» no tiene canciones que escuchar.`, true)
+  } catch (err: any) { notify(err?.message || String(err), true) }
 }
 
 // While its downloads move, the sidebar's counts change: follow them here too.

@@ -7,6 +7,7 @@
  */
 import { computed, reactive, watch } from 'vue'
 import type { Api, DeviceCommand, DeviceInfo, DeviceKind, RemoteState } from './api.ts'
+import { travelling, type Song } from './library.ts'
 import {
   currentSession, jump, next, nowPlaying, pause, player, prev, resume, seekTo, setVolume, startSession, toggle, toggleRepeat,
   toggleShuffle, type Session
@@ -226,13 +227,16 @@ async function send(target: string, type: string, data: Record<string, unknown> 
 export async function transferTo(target: string, drive = true) {
   const s = currentSession()
   if (!s) { notice('No suena nada aquí que pasar.', true); return }
-  const current = s.queue[s.index]
-  const queue = s.queue.filter((x) => !(x as { device?: string }).device)   // songs only on this device do not travel
+  // songs only on this device (its music, what it downloaded without a server) do not travel, unless they stand for a
+  // song to listen to (from YouTube Music: that one goes); the cloud's do
+  const all = s.queue.map(travelling)
+  const queue = all.filter((x): x is Song => !!x)
+  const current = all[s.index]
   const lost = s.queue.length - queue.length
-  let index = queue.findIndex((x) => x.key === current.key)
+  let index = current ? queue.indexOf(current) : -1
   const time = index >= 0 ? s.time : 0
   if (index < 0) {   // the song playing is only here: from the next one that travels
-    const after = queue.findIndex((x) => s.queue.indexOf(x) > s.index)
+    const after = queue.findIndex((x) => all.indexOf(x) > s.index)
     index = after >= 0 ? after : 0
   }
   if (!queue.length) { notice('Lo que suena está solo en este dispositivo: no se puede pasar.', true); return }

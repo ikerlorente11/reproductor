@@ -1,12 +1,29 @@
 <template>
   <section class="rp-page">
     <header class="rp-page-head"><h1 class="rp-h1">Descargas</h1></header>
-    <p v-if="!d.active.length && !d.failed.length && !d.recent.length" class="rp-muted">
-      Nada bajando ahora mismo. Lo que pidas (descargar un artista, ↓ en un disco o una canción) aparecerá aquí con su progreso.
+    <p v-if="!d.active.length && !d.failed.length && !d.recent.length && !copying" class="rp-muted">
+      Nada descargándose ahora mismo. Lo que descargues (un artista, un disco, una canción o una lista) aparecerá aquí con su progreso.
     </p>
 
+    <!-- the copies of the cloud's songs being kept on this device (its round ↓ button), apart from the cloud's downloads -->
+    <section v-if="copying" class="rp-section">
+      <h2 class="rp-h2">Guardando en {{ here }}</h2>
+      <ul class="rp-dl">
+        <li>
+          <span class="rp-entry-pic rp-cover-none"><i :class="['rp-i', /tel[eé]fono/.test(here) ? 'rp-i-phone' : 'rp-i-computer']" aria-hidden="true"></i></span>
+          <span class="rp-dl-main">
+            <strong>Copias de {{ where }}</strong>
+            <small class="rp-muted rp-ellipsis">Para escucharlas sin conexión; siguen en {{ where }}</small>
+            <span class="rp-dl-bar"><i :style="{ width: Math.max(3, Math.round(100 * offline!.state.progress.done / offline!.state.progress.total)) + '%' }"></i></span>
+          </span>
+          <span class="rp-dl-state"><span class="rp-spin"></span> {{ offline!.state.progress.done }} de {{ offline!.state.progress.total }}</span>
+          <button v-if="offline!.cancellable" class="rp-btn rp-small" title="Parar: lo ya guardado se queda" @click="stopCopies">Parar</button>
+        </li>
+      </ul>
+    </section>
+
     <section v-if="d.active.length" class="rp-section">
-      <h2 class="rp-h2">Bajando <small class="rp-muted">{{ d.active.length }}</small></h2>
+      <h2 class="rp-h2">Descargando a {{ where }} <small class="rp-muted">{{ d.active.length }}</small></h2>
       <ul class="rp-dl">
         <li v-for="r in d.active" :key="r.release_id">
           <img v-if="r.cover" :src="r.cover" alt="" class="rp-entry-pic" loading="lazy" />
@@ -27,7 +44,7 @@
     </section>
 
     <section v-if="d.failed.length" class="rp-section">
-      <h2 class="rp-h2">No se pudieron bajar <small class="rp-muted">{{ d.failed.length }}</small></h2>
+      <h2 class="rp-h2">No se pudieron descargar <small class="rp-muted">{{ d.failed.length }}</small></h2>
       <ul class="rp-dl">
         <li v-for="r in d.failed" :key="r.release_id">
           <img v-if="r.cover" :src="r.cover" alt="" class="rp-entry-pic" loading="lazy" />
@@ -49,7 +66,7 @@
           <span v-else class="rp-entry-pic rp-cover-none"><i class="rp-i rp-i-album" aria-hidden="true"></i></span>
           <span class="rp-dl-main">
             <a href="#" class="rp-ellipsis" @click.prevent="open(r)"><strong>{{ r.title }}</strong></a>
-            <small class="rp-muted rp-ellipsis">{{ [r.artist_name, ago(r.updated), r.result?.failed ? `${r.result.failed} sin bajar` : ''].filter(Boolean).join(' · ') }}</small>
+            <small class="rp-muted rp-ellipsis">{{ [r.artist_name, ago(r.updated), r.result?.failed ? `${r.result.failed} sin descargar` : ''].filter(Boolean).join(' · ') }}</small>
           </span>
           <span class="rp-badge rp-badge-done">Descargado</span>
         </li>
@@ -65,7 +82,18 @@ import type { Release } from '../lib/api'
 import { albumOf, downloadState, kindLabel } from '../lib/library'
 import { useStore } from '../lib/store'
 
-const { api, state, go, notify, refreshDownloads, where } = useStore()
+const { api, state, go, notify, refreshDownloads, where, here, offline } = useStore()
+/** copies of the cloud's songs on their way to this device */
+const copying = computed(() => !!offline && offline.state.progress.total > offline.state.progress.done)
+/** Stops every copy on its way (what is saved stays); the lists kept here are kept no more (else they would start
+ *  again by themselves). */
+async function stopCopies() {
+  if (!(await ask(`¿Dejar de guardar en ${here}? Lo ya guardado se queda; las listas con «Guardar en ${here}» dejan de guardar lo nuevo.`, 'Parar', true))) return
+  try {
+    await offline!.cancel([], [...offline!.state.kept])
+    notify(`Parado. Lo ya guardado se queda en ${here}.`)
+  } catch (err: any) { notify(err?.message || String(err), true) }
+}
 const d = computed(() => state.downloads)
 
 function ago(t?: number) {

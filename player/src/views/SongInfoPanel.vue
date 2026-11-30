@@ -49,9 +49,9 @@
 
       <h3 class="rp-info-h">Archivo</h3>
       <dl class="rp-info-list">
-        <dt>Dónde está</dt><dd>{{ where }}</dd>
+        <dt>Dónde está</dt><dd><PlaceMark :place="of(song)" label /></dd>
         <template v-if="format"><dt>Formato</dt><dd>{{ format }}</dd></template>
-        <dt>Ruta</dt><dd class="rp-info-code">{{ song.path }}</dd>
+        <template v-if="song.path"><dt>Ruta</dt><dd class="rp-info-code">{{ song.path }}</dd></template>
       </dl>
 
       <p v-if="info && searched" class="rp-muted rp-small">Encontrada en Deezer por su título y su artista.</p>
@@ -71,6 +71,7 @@ import { fmtDate, fmtTime, kindLabel } from '../lib/library'
 import { mine } from '../lib/mine'
 import { nowPlaying as song } from '../lib/player'
 import { useStore, type View } from '../lib/store'
+import PlaceMark, { usePlaces } from './PlaceMark.vue'
 
 /**
  * The song playing, all there is of it: every artist on it (who features too, from Deezer; else what its tags say,
@@ -78,6 +79,7 @@ import { useStore, type View } from '../lib/store'
  */
 const emit = defineEmits<{ close: []; go: [View] }>()
 const { api, server, device, library, openFetch } = useStore()
+const { of } = usePlaces()
 
 const info = ref<SongInfo | null>(null)
 const loading = ref(false)
@@ -163,13 +165,6 @@ const plays = computed(() => (song.value ? mine.counts[song.value.key] || 0 : 0)
 const format = computed(() => {
   const ext = (song.value?.path.split('?')[0].split('.').pop() || '').toLowerCase()
   return ext && ext.length <= 5 ? ext.toUpperCase() : ''
-})
-const where = computed(() => {
-  const s = song.value
-  if (!s) return ''
-  if (s.device) return 'En este dispositivo'
-  if (s.path.startsWith('/')) return 'En tu nube'
-  return 'En una de tus bibliotecas'
 })
 function open(v: View) { emit('go', v) }
 </script>

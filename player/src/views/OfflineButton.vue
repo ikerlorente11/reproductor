@@ -1,19 +1,20 @@
 <template>
   <!-- one round button, as Spotify's download one: empty (not here), its number of songs missing, turning while it saves,
        full and green once it is all here -->
-  <button v-if="offline && paths.length && busy" class="rp-act on" :title="`Guardando en este equipo: ${done} de ${paths.length}`"
-          :aria-label="`Guardando en este equipo: ${done} de ${paths.length}`" disabled>
+  <!-- while it saves, touching it stops it (what is saved stays) -->
+  <button v-if="offline && paths.length && busy" class="rp-act on" :title="`Guardando una copia en ${here}: ${done} de ${paths.length}. Pulsa para parar`"
+          :aria-label="`Guardando una copia en ${here}: ${done} de ${paths.length}. Parar`" @click="stop">
     <span class="rp-spin"></span><span class="rp-act-count">{{ done }}/{{ paths.length }}</span>
   </button>
   <button v-else-if="offline && paths.length && done === paths.length" class="rp-act on"
-          :title="`En este equipo: suena sin conexión${kept ? ' (y lo que se añada se guarda solo)' : ''}. Pulsa para quitar la copia (no se borra de tu nube)`"
-          aria-label="En este equipo: quitar la copia" @click="drop">
-    <i class="rp-i rp-i-saved" aria-hidden="true"></i>
+          :title="`Guardado en ${here}: suena sin conexión${kept ? '; lo que se añada a la lista también se guarda' : ''}. Pulsa para quitar la copia (seguirá en ${cloud || 'tu nube'})`"
+          :aria-label="`Copia en ${here}: quitarla`" @click="drop">
+    <i class="rp-i rp-i-saved" aria-hidden="true"></i><i :class="['rp-i', 'rp-act-where', deviceIcon]" aria-hidden="true"></i>
   </button>
   <button v-else-if="offline && paths.length" class="rp-act"
-          :title="done ? `Tienes ${done} de ${paths.length} en este equipo: guardar lo que falta` : 'Guardar en este equipo, para escucharlo sin conexión'"
-          :aria-label="done ? `Guardar lo que falta (${paths.length - done})` : 'Guardar en este equipo'" @click="save">
-    <i class="rp-i rp-i-save" aria-hidden="true"></i><span v-if="done" class="rp-act-count">{{ paths.length - done }}</span>
+          :title="done ? `${done} de ${paths.length} guardadas en ${here}. Pulsa para guardar las que faltan` : `Guardar una copia en ${here} para escuchar sin conexión (seguirá también en ${cloud || 'tu nube'})`"
+          :aria-label="done ? `Guardar en ${here} lo que falta (${paths.length - done})` : `Guardar una copia en ${here}`" @click="save">
+    <i class="rp-i rp-i-save" aria-hidden="true"></i><i :class="['rp-i', 'rp-act-where', deviceIcon]" aria-hidden="true"></i><span v-if="done" class="rp-act-count">{{ paths.length - done }}</span>
   </button>
 </template>
 
@@ -25,7 +26,9 @@ import { useStore } from '../lib/store'
 /** An album's or a playlist's songs kept on this device (an app connected to a server). A playlist's can also be «kept»
  *  (what is added to it later comes down by itself): that option is in its «⋯» (PlaylistView, `keepList`). */
 const props = defineProps<{ paths: string[]; listId?: number }>()
-const { offline, notify } = useStore()
+const { offline, notify, here, cloud } = useStore()
+/** the device it keeps the copy on, drawn small at its corner (it is not «Bajar a tu nube», the cloud's) */
+const deviceIcon = /tel[eé]fono/i.test(here) ? 'rp-i-phone' : 'rp-i-computer'
 const done = computed(() => props.paths.filter((p) => offline?.has(p)).length)
 const kept = computed(() => !!props.listId && !!offline?.isKept(props.listId))
 const busy = computed(() => !!offline && props.paths.some((p) => offline.state.queued.has(p)))
@@ -34,25 +37,42 @@ watch(() => props.paths.join('\n'), () => { offline?.check(props.paths).catch(()
 async function save() {
   try {
     const n = await offline!.download(props.paths)
-    if (n) notify(`Guardando ${n} ${n === 1 ? 'canción' : 'canciones'} en este equipo.`)
+    if (n) notify(`Guardando una copia de ${n} ${n === 1 ? 'canción' : 'canciones'} en ${here}.`)
+  } catch (err: any) { notify(err?.message || String(err), true) }
+}
+/** Stops saving (what is saved stays here); a list kept here is no longer kept, so it does not start again by itself. */
+async function stop() {
+  const left = props.paths.length - done.value
+  if (!(await ask(`¿Dejar de guardar en ${here}? Faltan ${left} ${left === 1 ? 'canción' : 'canciones'}. Lo ya guardado se queda.`, 'Parar', true))) return
+  try {
+    await offline!.cancel(props.paths, props.listId ? [props.listId] : [])
+    notify(`Parado. Lo ya guardado se queda en ${here}.`)
   } catch (err: any) { notify(err?.message || String(err), true) }
 }
 async function drop() {
-  if (!(await ask('¿Quitar la copia de este equipo? Sigue en tu nube; solo deja de sonar sin conexión.', 'Quitar', true))) return
+  if (!(await ask(`¿Quitar la copia de ${here}? La música sigue en ${cloud || 'tu nube'}; solo dejará de sonar sin conexión.`, 'Quitar', true))) return
   if (props.listId) offline!.setKept(props.listId, false)
-  try { await offline!.remove(props.paths); notify('Copia quitada de este equipo.') } catch (err: any) { notify(err?.message || String(err), true) }
+  try { await offline!.remove(props.paths); notify(`Copia quitada de ${here}.`) } catch (err: any) { notify(err?.message || String(err), true) }
 }
 </script>
 
 <script lang="ts">
 import type { Offline } from '../lib/offline'
 /** A playlist kept on the device (on: it saves what it lacks now, and what is added later by itself). */
-export async function keepList(offline: Offline, listId: number, paths: string[], on: boolean, notify: (text: string, error?: boolean) => void) {
+export async function keepList(offline: Offline, listId: number, paths: string[], on: boolean, notify: (text: string, error?: boolean) => void, here = 'este equipo') {
   offline.setKept(listId, on)
-  if (!on) return
+  if (!on) {
+    // what was on its way for it stops (what is saved stays)
+    if (offline.cancellable) {
+      const waiting = paths.some((p) => offline.state.queued.has(p))
+      await offline.cancel(paths).catch(() => {})
+      if (waiting) notify(`Esta lista ya no se guarda en ${here}. Lo ya guardado se queda.`)
+    }
+    return
+  }
   try {
     const n = await offline.download(paths)
-    if (n) notify(`Guardando ${n} ${n === 1 ? 'canción' : 'canciones'} en este equipo.`)
+    if (n) notify(`Guardando una copia de ${n} ${n === 1 ? 'canción' : 'canciones'} en ${here}.`)
   } catch (err: any) { notify(err?.message || String(err), true) }
 }
 </script>

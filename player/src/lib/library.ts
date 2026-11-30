@@ -19,10 +19,10 @@ const STATUS_LABEL: Record<Status, string> = {
   done: 'Descargado',
   downloading: 'Descargando…',
   wanted: 'Pendiente',
-  skipped: 'No se baja',
+  skipped: 'No se descarga',
   failed: 'Falló',
-  'preview-wanted': 'Se bajará',
-  'preview-skipped': 'No se bajaría',
+  'preview-wanted': 'Se descargará',
+  'preview-skipped': 'No se descargaría',
   'preview-pending': 'Calculando…'
 }
 
@@ -86,7 +86,7 @@ export function groupReleases(releases: Release[]): ReleaseGroup[] {
 export function followActivity(f: Follow): string {
   const c = f.counts || {}
   if (f.checked === null) return 'Buscando sus discos…'
-  if (c.downloading || c.wanted) return `${(c.downloading || 0) + (c.wanted || 0)} por bajar`
+  if (c.downloading || c.wanted) return `${(c.downloading || 0) + (c.wanted || 0)} por descargar`
   if (c.failed) return `${c.failed} con fallos`
   return ''
 }
@@ -112,7 +112,7 @@ export function libraryArtists(follows: Follow[], releases: Release[]): LibraryA
   for (const [id, c] of counts) {
     if (!c.name) continue
     const parts = [c.albums && `${c.albums} ${c.albums === 1 ? 'disco' : 'discos'}`, c.songs && `${c.songs} ${c.songs === 1 ? 'canción' : 'canciones'}`,
-                   c.coming && `${c.coming} por bajar`].filter(Boolean)
+                   c.coming && `${c.coming} por descargar`].filter(Boolean)
     out.set(id, { artist_id: id, name: c.name, picture: c.cover, followed: false, note: parts.join(' · ') })
   }
   return [...out.values()].sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }))
@@ -144,6 +144,15 @@ export interface Song {
   /** a song one does not have, heard straight from YouTube Music (an app that can: Files.stream), found by these
    *  (its ISRC first: the recording's own code, which finds that very version) */
   stream?: { artist: string; title: string; duration: number; isrc?: string | null }
+  /** a song of this device found for a song to listen to (localize.ts): that one, which plays on other devices too */
+  listen?: Song
+}
+
+/** The song as another device can play it: this device's own songs only if they stand for a song to listen to (then
+ *  that one); null if it plays only here (its music, what the app downloaded without a server). */
+export function travelling(s: Song): Song | null {
+  if (s.device || s.path.startsWith('pocket:')) return s.listen || null
+  return s
 }
 
 /** The playable songs of a downloaded release, with Deezer's durations when the lists line up. */
@@ -182,11 +191,20 @@ export function playableSongs(hits: TrackHit[], stream: boolean): Song[] {
 /** Where a release card or row leads: its album (a loose song: the album it is from). */
 export const albumOf = (r: Pick<Release, 'release_id' | 'kind' | 'album_id'>) => (r.kind === 'song' ? r.album_id || 0 : r.release_id)
 
-/** A playlist's songs as player songs. */
-export function playlistSongs(songs: PlaylistSong[]): Song[] {
-  return songs.map((s) => ({ key: s.path, path: s.path, title: s.title, artist: s.artist, album: s.album, cover: s.cover,
-                             duration: s.duration, releaseId: s.release_id, albumId: s.album_id ?? (s.release_id > 0 ? s.release_id : null),
-                             trackId: s.track_id ?? null, artistId: s.artist_id || null }))
+/** A playlist's songs as player songs: those of the cloud by their path; those not in it (`stream`), to listen to from
+ *  YouTube Music (an app that can; `stream` false: left out). */
+export function playlistSongs(songs: PlaylistSong[], stream = true): Song[] {
+  return songs.flatMap((s): Song[] => {
+    if (s.stream || !s.path) {
+      if (!stream || !s.track_id) return []
+      return [{ key: `yt:${s.track_id}`, path: '', title: s.title, artist: s.artist, album: s.album, cover: s.cover, duration: s.duration,
+                trackId: s.track_id, artistId: s.artist_id || null, albumId: s.album_id ?? null,
+                stream: { artist: s.artist, title: s.title, duration: s.duration, isrc: s.isrc || null } }]
+    }
+    return [{ key: s.path, path: s.path, title: s.title, artist: s.artist, album: s.album, cover: s.cover,
+              duration: s.duration, releaseId: s.release_id, albumId: s.album_id ?? (s.release_id > 0 ? s.release_id : null),
+              trackId: s.track_id ?? null, artistId: s.artist_id || null }]
+  })
 }
 
 const AUDIO_EXT = new Set(['mp3', 'm4a', 'aac', 'opus', 'ogg', 'oga', 'flac', 'wav', 'webm', 'wma', 'aiff', 'aif'])
@@ -226,7 +244,7 @@ export const fmtFans = (n: number | null) =>
 
 /** What the rules mean in a sentence, e.g. "Álbumes, EP y sencillos desde 2015". */
 export function rulesSummary(rules: Rules): string {
-  const names = TYPES.filter((t) => rules.types.includes(t.value)).map((t) => t.label.toLowerCase())
+  const names = TYPES.filter((t) => rules.types.includes(t.value)).map((t) => (t.value === 'ep' ? 'EP' : t.label.toLowerCase()))
   const list = names.length > 1 ? `${names.slice(0, -1).join(', ')} y ${names[names.length - 1]}` : names[0] || ''
   const what = list.charAt(0).toUpperCase() + list.slice(1)
   if (rules.mode === 'since') return `${what} desde ${rules.since_year}`

@@ -2,7 +2,7 @@
   <section class="rp-libs">
     <h2>Bibliotecas</h2>
     <p class="rp-muted rp-small">Añade tu servidor de música (Navidrome, Airsonic, Gonic, Ampache o cualquiera compatible con Subsonic, o Jellyfin):
-      sus canciones se juntan con las de este equipo y suenan directamente desde él.</p>
+      sus canciones se juntan con tu música y suenan directamente desde él, con conexión.</p>
     <ul v-if="state.list.length" class="rp-libs-list">
       <li v-for="c in state.list" :key="c.id">
         <i class="rp-i rp-i-cloud" aria-hidden="true"></i>

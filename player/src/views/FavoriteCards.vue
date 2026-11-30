@@ -32,7 +32,7 @@ import { queryFromView, useStore, type LibraryEntry, type View } from '../lib/st
  * Inicio's «Lo que más escuchas»: the lists and artists listened to most lately (mine.ts counts them), big, with
  * their picture, to open or play at once. What is no longer there (a list deleted) stays out.
  */
-const { api, server, device, library, go, notify } = useStore()
+const { api, server, device, library, go, notify, files } = useStore()
 
 interface Card extends Favorite { picture: string | null; note: string; icon: string; playable: boolean }
 const viewKey = (v: View) => JSON.stringify(queryFromView(v))
@@ -47,7 +47,7 @@ const items = computed<Card[]>(() => {
       const entry = f.key === 'likes' ? (mine.likes.length ? { name: 'Me gusta', note: `${mine.likes.length} ${mine.likes.length === 1 ? 'canción' : 'canciones'}` } : null)
         : lists.get(viewKey(f.view))
       if (!entry) continue   // deleted (or of a server not connected now)
-      const note = (entry.note || '').replace(/ · en este equipo$/, '')
+      const note = (entry.note || '').replace(/ · (en|lista de) (este|esta) [^·]+$/, '')
       out.push({ ...f, name: entry.name, picture: null, icon: f.key === 'likes' ? 'rp-i-heart-fill' : 'rp-i-playlist', note: note ? `Lista · ${note}` : 'Lista', playable: true })
     } else {
       if (f.view.v === 'artist' && !server) continue
@@ -65,7 +65,7 @@ const starting = ref('')
 async function start(f: Card) {
   starting.value = f.key
   try {
-    if (!(await playAll(f.view, f.name, api, device))) notify(`«${f.name}» no tiene nada que reproducir aquí.`, true)
+    if (!(await playAll(f.view, f.name, api, device, !!files?.stream))) notify(`«${f.name}» no tiene nada que reproducir aquí.`, true)
   } catch (err: any) {
     notify(err?.message || String(err), true)
   } finally { starting.value = '' }

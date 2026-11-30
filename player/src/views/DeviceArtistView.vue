@@ -6,7 +6,7 @@
         <img v-if="cover" :src="cover" alt="" class="rp-hero-pic rp-hero-round" />
         <span v-else class="rp-hero-pic rp-hero-round rp-cover-none"><i class="rp-i rp-i-artist" aria-hidden="true"></i></span>
         <div class="rp-hero-text">
-          <span class="rp-muted rp-small">Artista · en este equipo</span>
+          <span class="rp-muted rp-small">Artista · en {{ here }}</span>
           <h1 class="rp-h1 rp-big">{{ artist.name }}</h1>
           <span class="rp-muted rp-small">{{ artist.albums.length }} {{ artist.albums.length === 1 ? 'disco' : 'discos' }} · {{ artist.tracks.length }} {{ artist.tracks.length === 1 ? 'canción' : 'canciones' }}</span>
           <div class="rp-hero-actions">
@@ -42,7 +42,7 @@ import DeviceAlbumCard from './DeviceAlbumCard.vue'
 import SongList from './SongList.vue'
 
 const props = defineProps<{ name: string }>()
-const { device } = useStore()
+const { device, here } = useStore()
 const lib = device!.state
 const artist = computed(() => (lib.tracks, device!.artist(props.name)))
 const cover = computed(() => device!.cover(artist.value?.cover || null))

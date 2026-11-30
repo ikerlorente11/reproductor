@@ -1,5 +1,7 @@
 <template>
-  <span ref="root" class="rp-add">
+  <!-- without a server (pocket.ts): the lists of this device, which hold any song (one had or one to listen to) -->
+  <AddToDeviceList v-if="api.pocket && kind !== 'artist'" :songs="songs || []" :load="songs ? undefined : loadSongs" :what="what" :small="small" />
+  <span v-else-if="!api.pocket" ref="root" class="rp-add">
     <!-- in a row, a small round one; in a page's header, one of its round buttons (the icon alone, its name on hover) -->
     <button :class="small ? 'rp-mini rp-add-mini' : 'rp-act'" :title="title" :aria-label="title" :aria-expanded="open" @click.stop="toggle">
       <i :class="['rp-i', small ? 'rp-i-add' : 'rp-i-add-list']" aria-hidden="true"></i>
@@ -7,7 +9,7 @@
     <!-- a phone: the menu is a sheet from the bottom; touching outside it closes it -->
     <div v-if="open" class="rp-menu-backdrop" @click.stop="close()"></div>
     <div v-if="open && !choosing" :class="['rp-menu', 'rp-menu-lists', { 'rp-menu-up': up }]" role="dialog" :aria-label="title" @click.stop>
-      <p class="rp-menu-head rp-muted rp-small">Guardar {{ what }} en…</p>
+      <p class="rp-menu-head rp-muted rp-small">Añadir {{ what }} a…</p>
       <input v-if="state.playlists.length > 6" v-model="filter" class="rp-input rp-menu-filter" type="search" placeholder="Buscar una lista" aria-label="Buscar una lista" />
       <p v-if="loading" class="rp-muted rp-small rp-menu-hint"><span class="rp-spin"></span> Mirando en qué listas está…</p>
       <template v-else>
@@ -25,7 +27,7 @@
         <button class="rp-btn rp-small" :disabled="!newName.trim() || busy">Crear</button>
       </form>
       <label v-if="kind === 'artist' && added.length" class="rp-menu-check">
-        <input v-model="newToo" type="checkbox" /> Añadir sus temas nuevos
+        <input v-model="newToo" type="checkbox" /> Añadir también lo que saque
       </label>
       <div class="rp-menu-actions">
         <button class="rp-btn rp-small" :disabled="busy" @click="close">Cancelar</button>
@@ -65,18 +67,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, reactive, ref } from 'vue'
 import type { Containing, ItemKind } from '../lib/api'
-import { fmtTime, kindLabel, fmtDate } from '../lib/library'
+import { fmtTime, kindLabel, fmtDate, playableSongs, type Song } from '../lib/library'
 import { useStore } from '../lib/store'
+import AddToDeviceList from './AddToDeviceList.vue'
 
 /**
  * "＋ Añadir a lista" for a song, a release or an artist (Deezer ids), as Spotify's: every list with a tick where it
  * is already (a song also when it comes in with a release or an artist of the list); tick and untick several and
- * «Hecho» adds and takes out at once. Adding a release or an artist asks first what of it comes in.
+ * «Hecho» adds and takes out at once. Adding a release or an artist asks first what of it comes in. It plays at once,
+ * downloaded or not; only a list with its «Descargar» on has it downloaded.
+ * Without a server (pocket.ts) the lists are this device's: the song (`songs`), or the release's songs asked then.
  */
-const props = withDefaults(defineProps<{ kind: Exclude<ItemKind, 'file'>; id: number; followed?: boolean; small?: boolean }>(), { followed: true, small: false })
+const props = withDefaults(defineProps<{ kind: Exclude<ItemKind, 'file'>; id: number; followed?: boolean; small?: boolean; songs?: Song[] }>(),
+                           { followed: true, small: false, songs: undefined })
 /** `added`: it went into a list (what it needs may be downloading now). */
 const emit = defineEmits<{ added: [] }>()
-const { api, state, notify, refreshPlaylists, refreshFollows, refreshDownloads } = useStore()
+const { api, state, notify, refreshPlaylists, refreshFollows, refreshDownloads, files } = useStore()
 const root = ref<HTMLElement>()
 const open = ref(false)
 const busy = ref(false)
@@ -115,8 +121,23 @@ const choices = ref<Choice[] | null>(null)
 
 const what = computed(() => ({ song: 'la canción', release: 'el disco', artist: 'el artista' })[props.kind])
 const title = computed(() => `Añadir ${what.value} a una lista`)
-const hint = computed(() => (props.kind === 'artist' && !props.followed ? 'Aún no descargas a este artista: se empezará a bajar su música y lo nuevo que saque.'
-  : props.kind !== 'artist' ? 'Si aún no lo tienes, se baja (solo esto, sin descargar todo lo del artista).' : ''))
+/** What adding means: it plays at once; a list that downloads (its «Descargar») has it come down. */
+const hint = computed(() => {
+  const downloading = added.value.filter((p) => p.download)
+  if (downloading.length) {
+    const names = downloading.length === 1 ? `«${downloading[0].name}» se descarga` : 'esas listas se descargan'
+    return props.kind === 'artist' && !props.followed ? `Como ${names}, se descargará su discografía y lo nuevo que saque.`
+      : `Como ${names}, lo que aún no tengas se descargará.`
+  }
+  if (!files?.stream) return props.kind === 'artist' ? 'Entra toda su discografía; aquí suena lo que tengas descargado.' : ''
+  return props.kind === 'artist' ? 'Entra toda su discografía: suena al momento, aunque no la tengas descargada.'
+    : 'Suena al momento, aunque no lo tengas descargado.'
+})
+/** Without a server: the release's songs (those had, and the rest to listen to), asked when added. */
+async function loadSongs(): Promise<Song[]> {
+  if (props.kind !== 'release') return []
+  return playableSongs((await api.album(props.id)).songs, true)
+}
 
 function onOutside(e: MouseEvent) {
   if (root.value && !root.value.contains(e.target as Node)) close()
@@ -198,6 +219,8 @@ async function songChoices(): Promise<Choice[]> {
 /** Adds to the lists ticked now and takes it out of those unticked (a song that comes with a release: left out). */
 async function apply() {
   busy.value = true
+  /** a list that downloads got it: its download is on its way (and an artist, followed) */
+  const downloads = added.value.some((p) => p.download)
   const into: string[] = []
   const outOf: string[] = []
   const name = (id: number) => state.playlists.find((p) => p.id === id)?.name || ''
@@ -223,7 +246,7 @@ async function apply() {
     const list = (names: string[]) => (names.length === 1 ? `«${names[0]}»` : `${names.length} listas`)
     notify([into.length && `Añadido a ${list(into)}`, outOf.length && `${into.length ? 'quitado' : 'Quitado'} de ${list(outOf)}`].filter(Boolean).join(' y ') + '.')
     close()
-    await Promise.all([refreshPlaylists(), refreshDownloads(), into.length && props.kind === 'artist' && !props.followed ? refreshFollows() : null])
+    await Promise.all([refreshPlaylists(), downloads ? refreshDownloads() : null, downloads && props.kind === 'artist' && !props.followed ? refreshFollows() : null])
     if (into.length) emit('added')
   } catch (err: any) {
     notify(err?.message || String(err), true)

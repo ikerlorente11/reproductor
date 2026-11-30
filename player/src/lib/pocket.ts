@@ -218,9 +218,10 @@ class Holdings {
   constructor(rows: Row[]) {
     for (const r of rows) {
       if (r.status === 'wanted' || r.status === 'downloading') for (const k of r.keys) this.coming.set(k, [...(this.coming.get(k) || []), r.artist_name || ''])
-      if (r.status !== 'done') continue
+      // a release still coming down: the songs of it already here are had (they play from the phone, not from YouTube)
+      if (r.status !== 'done' && r.status !== 'downloading') continue
       for (const f of r.files || []) {
-        if (!f.path) continue
+        if (!f.path || f.status === 'failed') continue
         const file: HeldFile = { path: f.path, release_id: r.release_id, title: f.title, artist: f.artist, album: r.kind === 'song' ? r.album_title || '' : r.title, cover: r.cover }
         for (const k of recordingKeys({ title: f.title, isrc: f.isrc || null, duration: f.duration || 0 })) this.done.set(k, [...(this.done.get(k) || []), { file, artist: f.artist }])
       }
@@ -403,6 +404,14 @@ export class Pocket {
     }
     if (post && (m = path.match(/^\/api\/releases\/(-?\d+)\/(download|skip|cancel|auto)$/))) return this.choose(Number(m[1]), m[2])
     if (post && path === '/api/forget') return this.forget(body.paths || [])
+    // for each song to listen to, the phone's file of it (downloaded since it was put in the queue)
+    if (post && path === '/api/have') {
+      const h = this.holdings()
+      return (body.songs || []).map((s: any) => {
+        const had = h.song({ title: s.title || '', isrc: s.isrc || null, duration: s.duration || 0, artist_name: s.artist || '' })
+        return had.have === 'done' ? had.file : null
+      })
+    }
     // ---- what only a server has: empty, so the pages show nothing of it ----
     if (get && ['/api/playlists', '/api/plays', '/api/plays/top', '/api/unplaced', '/api/sessions'].includes(path)) return []
     throw new HttpError(404, 'Sin servidor no se puede')
@@ -612,6 +621,15 @@ export class Pocket {
     }
     const h = this.holdings()
     const files: DeliveredFile[] = []
+    /** Each song as it comes, kept in the release now (from then on it plays from the phone, the rest still on its
+     *  way); one deleted meanwhile (forget) stays out. */
+    const keep = (f: DeliveredFile) => {
+      const there = new Set((r.files || []).map((x) => x.path))
+      const left = files.filter((x) => !x.path || there.has(x.path))
+      files.length = 0
+      files.push(...left, f)
+      if (r.status === 'downloading') this.touch(r, { files: [...files] })
+    }
     let failed = 0
     let lastError = ''
     for (const [i, { song, track }] of songs.entries()) {
@@ -620,18 +638,19 @@ export class Pocket {
       const file = { title: song.title, artist: song.artist, track_id: track.id, isrc: song.isrc, duration: song.duration }
       // a song had already (another release, a song on its own) is not downloaded twice
       const had = h.song({ title: song.title, isrc: song.isrc, duration: song.duration, artist_name: song.artist })
-      if (had.have === 'done' && had.file) { files.push({ ...file, status: 'done', path: had.file.path }); continue }
+      if (had.have === 'done' && had.file) { keep({ ...file, status: 'done', path: had.file.path }); continue }
       try {
         const got = await this.host!.download(song)
-        files.push({ ...file, status: 'done', path: got.path })
+        if (this.kept.rows[r.release_id] !== r || r.status !== 'downloading') return   // cancelled or deleted meanwhile
+        keep({ ...file, status: 'done', path: got.path })
       } catch (err: any) {
         failed++
         lastError = err?.message || String(err)
-        files.push({ ...file, status: 'failed', path: null })
+        keep({ ...file, status: 'failed', path: null })
       }
     }
     if (r.status !== 'downloading') return
-    const ok = files.length - failed
+    const ok = files.filter((f) => f.path).length
     if (!ok) this.touch(r, { status: 'failed', progress: null, files, error: lastError || 'no se pudo bajar', attempts: (r.attempts || 0) + 1, result: { done: 0, review: 0, failed } })
     else this.touch(r, { status: 'done', progress: null, files, error: failed ? `${failed} no se pudieron bajar: ${lastError}` : null, result: { done: ok, review: 0, failed } })
   }

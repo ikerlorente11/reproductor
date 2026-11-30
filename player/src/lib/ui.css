@@ -1219,3 +1219,29 @@ a.rp-info-artist:hover { background: var(--rp-surface-2); }
 .rp-q-kbps { margin-left: 5px; }
 /* a part's box (Ajustes in the web, which has no app of its own to style it) */
 .rp-settings-box { display: grid; gap: 12px; padding: 18px; border-radius: 14px; background: var(--rp-surface-2); }
+/* ---- where a song is (place.ts): a small mark before its artist, the same everywhere ---- */
+.rp-place { display: inline-flex; align-items: center; gap: 4px; color: var(--rp-muted); }
+/* in the cloud: as plain as the text (it is there, with connection) */
+.rp-place-cloud, .rp-place-library { color: var(--oc-role-on-surface, #1b1b1f); opacity: .85; }
+.rp-place .rp-i { width: 13px; height: 13px; flex: none; }
+.rp-tinfo small .rp-place, .rp-place-inline { margin-right: 5px; vertical-align: -1px; }
+/* on this device (sounds without connection): green, as a download done */
+.rp-place-here, .rp-place-both { color: var(--rp-accent-2); }
+.rp-place-coming { color: var(--rp-accent-2); opacity: .8; }
+/* not had: it plays from the internet */
+.rp-place-stream { opacity: .6; }
+.rp-place-none { opacity: .5; }
+.rp-place-label { gap: 8px; }
+.rp-place-label .rp-i { width: 16px; height: 16px; }
+/* the legend under a list */
+.rp-place-legend { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 10px 4px 0; }
+.rp-place-legend .rp-place-cloud, .rp-place-legend .rp-place-library { color: var(--rp-muted); opacity: 1; }
+/* the full player: under the artist, its place in a few words */
+.rp-full-place { margin-top: 6px; font-size: 13px; }
+.rp-full-place .rp-i { width: 14px; height: 14px; }
+.rp-minibar-text small .rp-place { margin-right: 5px; vertical-align: -1px; }
+.rp-place-summary { display: block; margin-top: 2px; }
+/* a phone: the download button a little tighter, so ▶ stays on the row */
+.rp-phone .rp-hero-actions .rp-btn.rp-primary:not(.rp-round-btn) { padding: 8px 12px; gap: 5px; }
+/* the copy-on-this-device button: the device it keeps it on, small at its corner (not the cloud's download) */
+.rp-act .rp-act-where { position: absolute; right: 2px; top: 2px; width: 14px !important; height: 14px !important; }
