@@ -73,6 +73,10 @@
     <template #about>
       <section class="ra-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="ra-news-h">Novedades de la 0.5.1</h3>
+        <ul class="ra-news">
+          <li>Icono nuevo: un vinilo con ▶ (también con los iconos temáticos de Android).</li>
+        </ul>
         <h3 class="ra-news-h">Novedades de la 0.5.0</h3>
         <ul class="ra-news">
           <li>Si ya tienes una canción (en el teléfono o en tu nube), suena desde ahí aunque la hayas puesto desde el catálogo: antes de tirar de YouTube Music se busca la tuya.</li>
