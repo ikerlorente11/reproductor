@@ -26,8 +26,13 @@
 
 /* ---- sidebar ---- */
 .rp-brand { display: flex; align-items: center; gap: 10px; padding: 6px 8px 4px; font-size: 18px; letter-spacing: -.01em; }
-.rp-brand-mark { width: 34px; height: 34px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center;
-  background: var(--rp-accent-2); color: #fff; font-size: 18px; }
+/* the app's icon: a record with a play on its label, on the accent */
+.rp-brand-mark { width: 34px; height: 34px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; flex: none;
+  background: linear-gradient(135deg, color-mix(in srgb, var(--rp-accent-2) 78%, #fff), color-mix(in srgb, var(--rp-accent-2) 72%, #000)); }
+.rp-brand-disc { position: relative; width: 74%; height: 74%; border-radius: 50%; box-shadow: 0 1px 2px rgba(0, 0, 0, .3);
+  background: radial-gradient(circle, #ecfff4 0 40%, #14201b 41% 70%, #34463e 71% 74%, #14201b 75%); }
+.rp-brand-disc::after { content: ''; position: absolute; left: 41%; top: 36%; width: 24%; height: 28%;
+  background: color-mix(in srgb, var(--rp-accent-2) 72%, #000); clip-path: polygon(0 0, 100% 50%, 0 100%); }
 .rp-back { display: block; padding: 10px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; text-decoration: none; color: var(--rp-muted) !important; }
 .rp-back:hover { background: var(--rp-surface-2); color: inherit !important; }
 .rp-side { grid-area: side; display: flex; flex-direction: column; gap: 8px; padding: 12px 8px 12px 12px; min-height: 0; border-right: 1px solid var(--rp-line); }
@@ -755,7 +760,7 @@ button.rp-dev:hover { background: var(--rp-surface-2); }
 .rp-ptopbar { position: sticky; top: 0; z-index: 15; display: flex; align-items: center; gap: 10px; padding: 6px 8px;
   background: color-mix(in srgb, var(--oc-role-background, #fff) 88%, transparent); backdrop-filter: blur(10px); }
 .rp-ptopbar-home { position: static; padding: 10px 12px 2px 16px; background: none; backdrop-filter: none; font-size: 17px; }
-.rp-ptopbar .rp-brand-mark { width: 30px; height: 30px; border-radius: 9px; font-size: 16px; }
+.rp-ptopbar .rp-brand-mark { width: 30px; height: 30px; border-radius: 9px; }
 
 /* the tabs */
 .rp-tabbar { grid-area: tabs; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 4px 4px 6px;

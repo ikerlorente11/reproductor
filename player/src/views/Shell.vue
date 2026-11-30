@@ -5,7 +5,7 @@
     <template v-else>
     <aside v-if="!phone" class="rp-side" aria-label="Tu biblioteca">
       <div class="rp-brand">
-        <span class="rp-brand-mark" aria-hidden="true"><i class="rp-i rp-i-music" aria-hidden="true"></i></span>
+        <span class="rp-brand-mark" aria-hidden="true"><span class="rp-brand-disc"></span></span>
         <strong>El Reproductor</strong>
       </div>
       <nav class="rp-nav">
@@ -148,7 +148,7 @@
       <!-- a phone: back on the pages under a tab; the app's name and its settings on Inicio -->
       <div v-if="phone && view.v !== 'search' && view.v !== 'library'" :class="['rp-ptopbar', { 'rp-ptopbar-home': view.v === 'home' }]">
         <template v-if="view.v === 'home'">
-          <span class="rp-brand-mark" aria-hidden="true"><i class="rp-i rp-i-music" aria-hidden="true"></i></span><strong>El Reproductor</strong>
+          <span class="rp-brand-mark" aria-hidden="true"><span class="rp-brand-disc"></span></span><strong>El Reproductor</strong>
         </template>
         <button v-else class="rp-iconbtn" aria-label="Volver" @click="goBack"><i class="rp-i rp-i-back" aria-hidden="true"></i></button>
         <span class="rp-grow"></span>
