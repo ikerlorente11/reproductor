@@ -151,7 +151,7 @@ class HostServer(private val context: Context, port: Int) : NanoHTTPD("127.0.0.1
         .put("library", library.allowed())
         .put("music", settings.musicDir().absolutePath)
         // what this app's host knows how to do (a page newer than the app asks before using it)
-        .put("features", JSONArray().put("yt").put("dl"))
+        .put("features", JSONArray().put("yt").put("dl").put("offline-cancel"))
 
     /** What the person calls this device (Ajustes de Android › Acerca del teléfono), else its model. */
     private fun deviceName(): String {
@@ -191,6 +191,7 @@ class HostServer(private val context: Context, port: Int) : NanoHTTPD("127.0.0.1
             "have" -> jsonArray(cloud.have(paths))
             "get" -> { cloud.get(paths); empty() }
             "remove" -> { cloud.forget(paths); empty() }
+            "cancel" -> { cloud.cancel(paths); empty() }
             else -> notFound("/host/offline/$rest")
         }
     }

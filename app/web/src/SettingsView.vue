@@ -2,14 +2,14 @@
   <SettingsMenu :sections="sections">
     <template #music>
       <section class="ra-box">
-        <h2>Música del móvil</h2>
+        <h2>Música del teléfono</h2>
         <template v-if="!allowed">
-          <p class="rp-muted rp-small">El Reproductor necesita permiso para leer la música de este móvil.</p>
+          <p class="rp-muted rp-small">El Reproductor necesita permiso para leer la música de este teléfono.</p>
           <div class="ra-actions"><button class="rp-btn rp-primary" @click="askPermission">Dar permiso</button></div>
           <p class="rp-muted rp-tiny">Si Android ya no lo pregunta: Ajustes de Android › Aplicaciones › El Reproductor › Permisos › Música y audio.</p>
         </template>
         <template v-else>
-          <p class="rp-muted rp-small">Toda la música que Android tiene en el móvil, por carpetas. Puedes quitar las que no quieras ver.</p>
+          <p class="rp-muted rp-small">Toda la música que Android tiene en el teléfono, por carpetas. Puedes quitar las que no quieras ver.</p>
           <ul v-if="localRoots.length" class="ra-roots">
             <li v-for="r in localRoots" :key="r">
               <i class="rp-i rp-i-folder" aria-hidden="true"></i>
@@ -18,13 +18,13 @@
               <button class="rp-mini" title="No ver esta carpeta (no se borra nada)" @click="remove(r)"><i class="rp-i rp-i-close" aria-hidden="true"></i></button>
             </li>
           </ul>
-          <p v-else-if="lib.loaded" class="rp-muted">No hay música en el móvil.</p>
+          <p v-else-if="lib.loaded" class="rp-muted">No hay música en el teléfono.</p>
           <div class="ra-actions">
             <button class="rp-btn" :disabled="lib.scanning" @click="device.backend.scan()">
               <span v-if="lib.scanning" class="rp-spin"></span><i v-else class="rp-i rp-i-refresh" aria-hidden="true"></i> Volver a leer
             </button>
             <button class="rp-btn" @click="showAll">Ver las carpetas quitadas</button>
-            <span class="rp-muted rp-small">{{ lib.tracks.length }} canciones · {{ device.albums.length }} discos · {{ device.artists.length }} artistas</span>
+            <span class="rp-muted rp-small">{{ lib.tracks.length }} {{ lib.tracks.length === 1 ? 'canción' : 'canciones' }} · {{ device.albums.length }} {{ device.albums.length === 1 ? 'disco' : 'discos' }} · {{ device.artists.length }} {{ device.artists.length === 1 ? 'artista' : 'artistas' }}</span>
           </div>
           <p v-if="lib.error" class="rp-banner rp-banner-error">{{ lib.error }}</p>
         </template>
@@ -44,7 +44,7 @@
       <section class="ra-box">
         <template v-if="server">
           <p>Conectado a <strong>{{ server.name || server.url }}</strong> como <strong>{{ server.username }}</strong>.</p>
-          <p class="rp-muted rp-small">Ves la música de tu nube, lo que bajas va a ella y este móvil es uno más de tus dispositivos.</p>
+          <p class="rp-muted rp-small">Ves la música de tu nube, lo que descargas va a ella y este teléfono es uno más de tus dispositivos.</p>
           <div class="ra-actions"><button class="rp-btn" :disabled="busy" @click="leave">Desconectar</button></div>
         </template>
         <form v-else class="ra-form" @submit.prevent="join">
@@ -55,7 +55,7 @@
           <label>Contraseña<input v-model="form.password" class="rp-input" type="password" autocomplete="current-password" required /></label>
           <label>Nombre <small class="rp-muted">(opcional)</small><input v-model.trim="form.name" class="rp-input" placeholder="El Archivador" /></label>
           <p class="rp-muted rp-tiny">La de tu cuenta de la nube. La app la usa una sola vez para crearse su propia contraseña de aplicación, que es la
-            única que guarda (cifrada en el móvil). Puedes quitársela desde tu nube cuando quieras.</p>
+            única que guarda (cifrada en el teléfono). Puedes quitársela desde tu nube cuando quieras.</p>
           <div class="ra-actions"><button class="rp-btn rp-primary" :disabled="busy"><span v-if="busy" class="rp-spin"></span> Conectar</button></div>
         </form>
         <p v-if="error || serverError" class="rp-banner rp-banner-error">{{ error || serverError }}</p>
@@ -67,7 +67,7 @@
           <button v-for="t in themes" :key="t.value" :class="['rp-chip', { on: theme === t.value }]" role="radio" :aria-checked="theme === t.value"
                   @click="theme = t.value">{{ t.label }}</button>
         </div>
-        <p class="rp-muted rp-small">{{ theme === 'system' ? 'Claro u oscuro, como tengas el móvil.' : theme === 'light' ? 'Siempre claro.' : 'Siempre oscuro.' }}</p>
+        <p class="rp-muted rp-small">{{ theme === 'system' ? 'Claro u oscuro, como tengas el teléfono.' : theme === 'light' ? 'Siempre claro.' : 'Siempre oscuro.' }}</p>
       </section>
     </template>
     <template #about>
@@ -77,7 +77,7 @@
         <ul class="ra-news">
           <li>Escucha sin descargar: cualquier canción, disco, lista o artista suena al momento desde YouTube Music, con ▶ y aleatorio en cada página, también con la pantalla apagada.</li>
           <li>Sin servidor: busca en todo el catálogo, abre cualquier artista, disco o lista de Deezer y descárgalo al teléfono, con sus etiquetas y su portada (en Música › El Reproductor). Los artistas que descargas se mantienen al día solos.</li>
-          <li>«Seguir» y «Guardar» ponen artistas, discos y listas en tu biblioteca sin descargar nada; «Descargar» (la nube) es aparte. Con tu servidor, tu biblioteca es la misma en todos tus dispositivos.</li>
+          <li>«Seguir» y «Guardar» ponen artistas, discos y listas en tu biblioteca sin descargar nada; «Descargar» los baja a tu nube (o, sin servidor, al teléfono). Con tu servidor, tu biblioteca es la misma en todos tus dispositivos.</li>
           <li>Aleatorio junto a ▶.</li>
         </ul>
         <h3 class="ra-news-h">Novedades de la 0.3.0</h3>
@@ -165,7 +165,7 @@ async function remove(root: string) {
 async function showAll() { await props.device.backend.addRoot() }
 /** Ajustes' parts, each with a line of how it is now */
 const sections = computed(() => [
-  { key: 'music', title: 'Tu música', icon: 'rp-i-folder', note: `${lib.tracks.length} canciones en el móvil` },
+  { key: 'music', title: 'Tu música', icon: 'rp-i-folder', note: `${lib.tracks.length} ${lib.tracks.length === 1 ? 'canción' : 'canciones'} en el teléfono` },
   { key: 'sound', title: 'Sonido', icon: 'rp-i-volume', note: soundSummary.value },
   { key: 'eq', title: 'Ecualizador', icon: 'rp-i-equalizer', note: eqSummary.value },
   { key: 'playback', title: 'Reproducción', icon: 'rp-i-play', note: playbackSummary.value },

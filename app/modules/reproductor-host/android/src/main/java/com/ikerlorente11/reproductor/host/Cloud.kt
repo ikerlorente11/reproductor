@@ -138,6 +138,8 @@ class Cloud(private val settings: Settings, private val events: Events) {
     private var done = 0
     private var total = 0
     private var running = false
+    /** the copy being made now (it finishes even if cancelled: one song) */
+    private var copying: String? = null
 
     fun get(paths: JSONArray) {
         synchronized(queue) {
@@ -154,10 +156,10 @@ class Cloud(private val settings: Settings, private val events: Events) {
     private fun copyQueue() {
         while (true) {
             val path = synchronized(queue) {
-                queue.poll() ?: run { done = 0; total = 0; running = false; null }
+                (queue.poll() ?: run { done = 0; total = 0; running = false; null }).also { copying = it }
             } ?: return
             val error = try { copyOne(path); null } catch (e: Exception) { e.message ?: e.toString() }
-            val (d, t) = synchronized(queue) { done++; done to total }
+            val (d, t) = synchronized(queue) { copying = null; done++; done to total }
             events.send("offline-progress", JSONObject().put("done", d).put("total", t)
                 .put("path", if (error == null) path else JSONObject.NULL)
                 .put("error", if (error == null) JSONObject.NULL else "No se pudo guardar «${path.substringAfterLast('/')}»: $error"))
@@ -179,7 +181,20 @@ class Cloud(private val settings: Settings, private val events: Events) {
         }
     }
 
+    /** Takes these songs out of the queue of copies (none given: all of it); the one being copied now finishes. */
+    fun cancel(paths: JSONArray) {
+        val (d, t) = synchronized(queue) {
+            if (paths.length() == 0) queue.clear()
+            else { val gone = (0 until paths.length()).map { paths.optString(it) }.toSet(); queue.removeAll { it in gone } }
+            total = done + queue.size + (if (copying != null) 1 else 0)
+            done to total
+        }
+        events.send("offline-progress", JSONObject().put("done", d).put("total", t).put("path", JSONObject.NULL).put("error", JSONObject.NULL))
+    }
+
     fun forget(paths: JSONArray) {
+        // not copied again after: out of the queue first
+        cancel(paths)
         val root = settings.musicDir()
         for (i in 0 until paths.length()) {
             val file = local(paths.optString(i)) ?: continue

@@ -149,11 +149,13 @@ export const cloud = {
   url: (path: string) => hostUrl('/w' + path.split('/').map(encodeURIComponent).join('/'))
 }
 
-export function androidOffline(): OfflineBackend {
+export function androidOffline(canCancel: () => boolean = () => true): OfflineBackend {
   return {
     have: (paths) => post<string[]>('/host/offline/have', { paths }),
     get: (paths) => post<void>('/host/offline/get', { paths }),
     remove: (paths) => post<void>('/host/offline/remove', { paths }),
+    // only an app that knows how (it says `offline-cancel` in /host/info)
+    get cancel() { return canCancel() ? (paths: string[]) => post<void>('/host/offline/cancel', { paths }) : undefined },
     onProgress: (fn) => onHostEvent((e) => { if (e.type === 'offline-progress') fn(e) })
   }
 }

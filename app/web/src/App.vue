@@ -1,8 +1,8 @@
 <template>
   <ReproductorShell :key="mode" :api="server?.api || pocket || undefined" :sl="server?.sl" :files="files" :device="device" :engine="null"
                     :offline="server ? offline : null" :view="view" :navigate="navigate" music-root="Música"
-                    :cloud-name="server ? server.connection.name || 'tu nube' : 'Android'" :me="server ? me : undefined"
-                    :where="server ? 'tu nube' : pocket ? 'este teléfono' : undefined" :open-fetch="hostFetch">
+                    :cloud-name="server ? server.connection.name || 'tu nube' : 'este teléfono'" :me="server ? me : undefined"
+                    :where="server ? 'tu nube' : pocket ? 'este teléfono' : undefined" here="este teléfono" :open-fetch="hostFetch">
     <template #settings>
       <SettingsView :device="device" :libraries="remotes" :version="version" :server="server?.connection || null" :server-error="serverError"
                     :saved="savedServer" :connect="connectServer" :disconnect="disconnectServer" :allowed="allowed" />
@@ -39,7 +39,7 @@ const remotes = new RemoteLibraries({
 /** this phone's music, and the libraries' joined to it (each one more folder) */
 const device = new DeviceLibrary(withRemotes(androidDevice(), remotes))
 /** songs of the cloud kept on this phone */
-const offline = new Offline(androidOffline())
+const offline = new Offline(androidOffline(() => hostFeatures.value.includes('offline-cancel')))
 const version = ref('')
 const allowed = ref(true)
 
@@ -77,8 +77,9 @@ const files: Files = {
   async play(song) {
     if (song.device) return { url: device.backend.fileUrl(song.device) }
     if (song.path.startsWith('pocket:')) return { url: hostUrl(`/p/${song.path.slice('pocket:'.length)}`) }
-    // a song one does not have: the app's host finds it on YouTube Music and relays its audio (Yt.kt)
-    if (song.stream) {
+    // a song one does not have (no file of it here nor in the cloud): the app's host finds it on YouTube Music and
+    // relays its audio (Yt.kt)
+    if (song.stream && !song.path) {
       const q = new URLSearchParams({ artist: song.stream.artist, title: song.stream.title, d: String(Math.round(song.stream.duration || 0)),
                                       ...(song.stream.isrc ? { isrc: song.stream.isrc } : {}) })
       return { url: hostUrl(`/host/yt/q?${q}`) }
@@ -94,6 +95,8 @@ const files: Files = {
 }
 /** the app's host can play songs from YouTube Music (it says so in /host/info) */
 const canStream = ref(false)
+/** what the installed app's host knows how to do (/host/info) */
+const hostFeatures = ref<string[]>([])
 
 const readHash = (): View => viewFromQuery(Object.fromEntries(new URLSearchParams(location.hash.replace(/^#/, ''))))
 const view = ref<View>(readHash())
@@ -136,6 +139,7 @@ onMounted(async () => {
     version.value = about.version
     allowed.value = about.library
     canStream.value = !!about.features?.includes('yt')
+    hostFeatures.value = about.features || []
     if (canStream.value) {
       const downloads = about.features?.includes('dl') ? {
         download: (song: PocketSong) => host<{ path: string }>('/host/dl/song', { method: 'POST', body: JSON.stringify(song) }),
