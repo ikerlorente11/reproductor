@@ -88,3 +88,13 @@ En orden: cada bloque se apoya en los anteriores; dentro de cada uno, de lo más
 - [x] **La web, sin descargar**: escucha desde YouTube Music a través del servidor (la web no puede pedir a YouTube
   por sí misma): `yt.py` del servicio busca y retransmite por trozos; `POST /api/yt` da a cada canción una dirección
   firmada (12 h) que el `<audio>` reproduce sin sesión, y prepara antes las de cada página.
+- [x] **Si ya la tienes, suena de ahí**: una canción del catálogo que tienes (en el dispositivo, en tu nube o descargada
+  después) no se pide a YouTube Music: antes de sonar, y para toda la cola, se busca la tuya (`localize.ts`,
+  `setLocalizer` en `player.ts`; `POST /api/have` del servicio y de `pocket.ts`). La web toca la nube por trozos (la
+  dirección firmada de OpenCloud) en vez de bajarla entera antes de sonar.
+- [x] **Listas sin descargar**: suenan enteras, lo que falta desde YouTube Music en su sitio (una canción, un disco, la
+  discografía de un artista); solo descargan con su «Descargar en tu nube» (`playlists.download`, las de antes con él).
+  Sin servidor, «Añadir a lista» usa las listas del teléfono.
+- [x] **Dónde está cada canción** (`place.ts`): en este teléfono/equipo, en tu nube o sin descargar, en todas las
+  listas, la cola y el reproductor; un resumen en cada disco y lista; cada botón de descargar dice a dónde va. Lo que se
+  guarda en el dispositivo se puede parar (`/host/offline/cancel`, `offline_cancel`).
