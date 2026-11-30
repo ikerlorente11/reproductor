@@ -73,6 +73,13 @@
     <template #about>
       <section class="ra-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="ra-news-h">Novedades de la 0.5.0</h3>
+        <ul class="ra-news">
+          <li>Si ya tienes una canción (en el teléfono o en tu nube), suena desde ahí aunque la hayas puesto desde el catálogo: antes de tirar de YouTube Music se busca la tuya.</li>
+          <li>Cada canción dice dónde está: en este teléfono, en tu nube o sin descargar (suena desde YouTube Music); cada disco y lista, cuánto tienes; cada botón de descargar, a dónde va.</li>
+          <li>Las listas de tu servidor suenan enteras sin descargarlas; «Descargar en tu nube» en su menú, solo si lo quieres. Sin servidor, «Añadir a lista» usa las listas del teléfono.</li>
+          <li>Lo que se guarda en el teléfono se puede parar (en su botón, en el menú de la lista y en Descargas).</li>
+        </ul>
         <h3 class="ra-news-h">Novedades de la 0.4.0</h3>
         <ul class="ra-news">
           <li>Escucha sin descargar: cualquier canción, disco, lista o artista suena al momento desde YouTube Music, con ▶ y aleatorio en cada página, también con la pantalla apagada.</li>
