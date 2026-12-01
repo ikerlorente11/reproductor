@@ -11,7 +11,7 @@
           <h1 class="rp-h1 rp-big">{{ album.title }}</h1>
           <span class="rp-small">
             <a v-if="album.artist_id" href="#" @click.prevent="go({ v: 'artist', id: album.artist_id })"><strong>{{ album.artist_name }}</strong></a>
-            <span class="rp-muted"> · {{ fmtDate(album.date) }} · {{ album.songs.length }} canciones<template v-if="total"> · {{ fmtLength(total) }}</template></span>
+            <span class="rp-muted"> · {{ fmtDate(album.date) }} · {{ album.songs.length }} {{ album.songs.length === 1 ? 'canción' : 'canciones' }}<template v-if="total"> · {{ fmtLength(total) }}</template></span>
           </span>
           <span class="rp-muted rp-small rp-place-summary">{{ summary(album.songs.map(ofHit)) }}</span>
           <div class="rp-hero-actions">
