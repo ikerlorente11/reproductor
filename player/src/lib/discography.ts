@@ -53,6 +53,28 @@ export function recordingKeys(t: Pick<DiscTrack, 'title' | 'isrc' | 'duration'>)
   return keys
 }
 
+const ALL_TYPES = ['album', 'ep', 'single', 'compile', 'live']
+/**
+ * Each recording of the artist once, as `${release id}:${track id}`: walked as `decide` does (albums, then EPs, then
+ * singles, each group oldest first; no lives nor compilations), a song already on a release before it is left out, so
+ * a single that is also on an album counts as the album's. An artist with only lives or compilations: those.
+ */
+export function songsOnce(releases: Disc[], types: string[] = DEFAULT_TYPES): Set<string> {
+  const covered = new Set<string>()
+  const out = new Set<string>()
+  const sorted = [...releases].sort((a, b) => (ORDER[a.kind] ?? 9) - (ORDER[b.kind] ?? 9) || a.date.localeCompare(b.date) || a.id - b.id)
+  for (const r of sorted) {
+    if ((LIVE.test(r.title) && !types.includes('live')) || !types.includes(r.kind)) continue
+    for (const t of r.tracks) {
+      const keys = recordingKeys(t)
+      if (keys.some((k) => covered.has(k))) continue
+      keys.forEach((k) => covered.add(k))
+      out.add(`${r.id}:${t.id}`)
+    }
+  }
+  return !out.size && types.length < ALL_TYPES.length ? songsOnce(releases, ALL_TYPES) : out
+}
+
 export function decide(releases: Disc[], types: string[] = DEFAULT_TYPES, mode: Mode = 'all',
                        sinceYear: number | null = null, followedOn: string | null = null): Decision[] {
   const wantedTypes = new Set(types)

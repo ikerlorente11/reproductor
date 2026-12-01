@@ -27,6 +27,7 @@
             <OfflineButton :paths="songs.map((s) => s.path)" />
             <span v-if="badge" :class="['rp-badge', 'rp-badge-big', `rp-badge-${album.mine!.status}`]" :title="label.hint">{{ label.text }}</span>
             <AddToPlaylist kind="release" :id="album.id" :followed="album.followed" />
+            <CatalogInfo kind="release" :id="album.id" :name="album.title" />
             <ActionMenu :items="[
               { label: 'Siguiente en la cola', note: 'Que suene después de la canción actual', icon: 'rp-i-queue', if: playable.length > 0,
                 run: () => { playNext(playable); notify('Sonará a continuación.') } },
@@ -53,6 +54,7 @@ import { play, playNext } from '../lib/player'
 import { useStore } from '../lib/store'
 import ActionMenu from './ActionMenu.vue'
 import AddToPlaylist from './AddToPlaylist.vue'
+import CatalogInfo from './CatalogInfo.vue'
 import OfflineButton from './OfflineButton.vue'
 import TrackList from './TrackList.vue'
 import { usePlaces } from './PlaceMark.vue'

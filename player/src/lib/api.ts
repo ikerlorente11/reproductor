@@ -127,6 +127,11 @@ export interface TrackHit {
   have: 'done' | 'coming' | null
   /** where it plays from, once downloaded */
   file: HeldFile | null
+  /** of an artist's songs (/api/artists/<id>/songs): its release's date, its place on it and how much it is listened
+   *  to on Deezer */
+  date?: string
+  position?: number
+  rank?: number
 }
 
 /** A song the reorganisation could not place: Deezer did not recognise it (it stays in its old folder). */
@@ -159,6 +164,38 @@ export interface SongInfo {
   link: string
   artists: SongArtist[]
   album: { id: number; title: string; cover: string | null; kind: string; date: string; tracks: number | null; label: string; genres: string[]; artist_name: string } | null
+}
+
+/** A release with everything Deezer says of it (its page's ⓘ). */
+export interface AlbumInfo {
+  id: number
+  title: string
+  cover: string | null
+  kind: string
+  date: string
+  artist_id: number | null
+  artist_name: string
+  tracks: number | null
+  artists: SongArtist[]
+  label: string
+  genres: string[]
+  /** seconds */
+  duration: number
+  fans: number | null
+  upc: string
+  explicit: boolean
+  link: string
+}
+/** An artist with everything Deezer says of them (their page's ⓘ). */
+export interface ArtistInfo extends Artist {
+  picture_big: string | null
+  /** how many releases of each kind (album, ep, single, compile) */
+  releases: Record<string, number>
+  first: string
+  last: string
+  genres: string[]
+  related: Artist[]
+  link: string
 }
 
 export interface AlbumPage {
@@ -410,6 +447,12 @@ export class Api {
   search(q: string) { return this.call<Artist[]>(`/api/search?q=${encodeURIComponent(q)}`) }
   /** An artist's most listened songs (Deezer's), each with what I have of it. */
   artistTop(id: number, limit = 10) { return this.call<TrackHit[]>(`/api/artists/${id}/top?limit=${limit}`) }
+  /** Every song of their discography once (no lives, compilations nor singles already on an album), newest release
+   *  first, each with what I have of it. */
+  artistSongs(id: number) { return this.call<TrackHit[]>(`/api/artists/${id}/songs`) }
+  /** Everything Deezer says of an artist, and of a release (their pages' ⓘ; 404 on a server too old). */
+  artistInfo(id: number) { return this.call<ArtistInfo>(`/api/artists/${id}/info`) }
+  albumInfo(id: number) { return this.call<AlbumInfo>(`/api/albums/${id}/info`) }
   /** A song's lyrics (LRCLIB), synced line by line when there are. */
   lyrics(artist: string, title: string, album = '', duration = 0, trackId?: number | null) {
     const q = new URLSearchParams({ artist, title, ...(album ? { album } : {}), ...(duration ? { duration: String(Math.round(duration)) } : {}),

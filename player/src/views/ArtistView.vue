@@ -34,6 +34,7 @@
                     :title="page.follow ? `Se descarga en ${where}: su música y lo nuevo que saque. Pulsa para cambiar qué se descarga` : `Descargar su música a ${where}, y lo nuevo que saque`"
                     @click="editing = !editing"><i class="rp-i rp-i-cloud-down" aria-hidden="true"></i></button>
             <AddToPlaylist kind="artist" :id="page.id" :followed="!!page.follow" />
+            <CatalogInfo kind="artist" :id="page.id" :name="page.name" />
             <ActionMenu :items="[
               { label: 'Qué se descarga…', icon: 'rp-i-settings', if: !!page.follow, run: () => { editing = true } },
               { label: 'Seleccionar discos', note: 'Para borrar varios a la vez', icon: 'rp-i-select', if: deletable.length > 1 && !selecting, run: () => { selecting = true } },
@@ -59,16 +60,16 @@
 
       <section v-if="top.length" class="rp-section rp-top">
         <h2 class="rp-h2">Populares</h2>
-        <TrackList :hits="topShown" show-album @changed="loadTop" />
+        <TrackList :hits="topShown" show-album @changed="refresh" />
         <button v-if="top.length > 5" class="rp-btn rp-small rp-top-more" @click="topAll = !topAll">{{ topAll ? 'Ver menos' : 'Ver más' }}</button>
       </section>
 
-      <nav v-if="songs.length" class="rp-tabs" role="tablist">
+      <nav v-if="rows.length" class="rp-tabs" role="tablist">
         <button role="tab" :aria-selected="mode === 'releases'" :class="['rp-chip', { on: mode === 'releases' }]" @click="setMode('releases')">Discos</button>
-        <button role="tab" :aria-selected="mode === 'songs'" :class="['rp-chip', { on: mode === 'songs' }]" @click="setMode('songs')">Canciones&nbsp;<small class="rp-muted">{{ songs.length }}</small></button>
+        <button role="tab" :aria-selected="mode === 'songs'" :class="['rp-chip', { on: mode === 'songs' }]" @click="setMode('songs')">Canciones&nbsp;<small class="rp-muted">{{ rows.length }}</small></button>
       </nav>
 
-      <section v-if="mode === 'songs' && songs.length" class="rp-section">
+      <section v-if="mode === 'songs' && rows.length" class="rp-section">
         <div class="rp-songs-tools">
           <input v-model="songFilter" class="rp-search rp-search-small" type="search" placeholder="Filtrar canciones o discos" aria-label="Filtrar canciones" @keydown.esc="songFilter = ''" />
           <label class="rp-small rp-muted">Ordenar por
@@ -78,11 +79,11 @@
           </label>
           <button class="rp-btn rp-small" :title="desc ? 'De mayor a menor' : 'De menor a mayor'" @click="desc = !desc; saveSort()">{{ desc ? '↓ Descendente' : '↑ Ascendente' }}</button>
         </div>
-        <TrackList v-if="hits.length" :hits="hits" show-album show-date @changed="load" />
+        <TrackList v-if="hits.length" :hits="hits" show-album show-date @changed="refresh" />
         <p v-else class="rp-muted">Nada con «{{ songFilter.trim() }}».</p>
       </section>
 
-      <template v-if="mode === 'releases' || !songs.length">
+      <template v-if="mode === 'releases' || !rows.length">
       <section v-for="g in groups" :key="g.key" class="rp-section">
         <h2 class="rp-h2">{{ g.title }} <small class="rp-muted">{{ g.releases.length }}</small></h2>
         <div class="rp-grid">
@@ -131,6 +132,8 @@ import RulesEditor from './RulesEditor.vue'
 import ActionMenu from './ActionMenu.vue'
 import AddToPlaylist from './AddToPlaylist.vue'
 import SelectionBar from './SelectionBar.vue'
+import CatalogInfo from './CatalogInfo.vue'
+import { recordingKeys } from '../lib/discography'
 
 const props = defineProps<{ id: number }>()
 const { api, state, go, notify, refreshFollows, remove, where, files } = useStore()
@@ -148,7 +151,9 @@ const songs = computed(() => [...(page.value?.releases || [])]
   .filter((r) => r.status === 'done')
   .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
   .flatMap(releaseSongs))
-// ---- «Populares»: Deezer's most listened songs of theirs (5, or 10 with «Ver más») ----
+// ---- «Populares»: their most listened songs (5, or 10 with «Ver más»): Deezer's list, or without one, the songs of
+// their discography most listened to (the server's /top) ----
+const streams = computed(() => !!files?.stream)
 const top = ref<TrackHit[]>([])
 const topAll = ref(false)
 const topShown = computed(() => (topAll.value ? top.value : top.value.slice(0, 5)))
@@ -164,7 +169,25 @@ async function loadTop() {
 }
 watch(() => props.id, loadTop, { immediate: true })
 
-// ---- «Canciones»: every downloaded song of the artist in one list, sorted and filtered ----
+// ---- their whole discography's songs, once (an app that can listen to what one does not have) ----
+const catalog = ref<TrackHit[]>([])
+let catalogFor = 0
+async function loadCatalog() {
+  const id = props.id
+  if (catalogFor !== id) catalog.value = []
+  catalogFor = id
+  if (!streams.value) return
+  try {
+    const got = await api.artistSongs(id)
+    if (props.id === id) catalog.value = got
+  } catch (_) { /* a server older than this page: what is downloaded */ }
+}
+watch(() => props.id, loadCatalog, { immediate: true })
+/** after a download (or one finishing): what is had of each song, again */
+function refresh() { loadTop(); loadCatalog(); load() }
+
+// ---- «Canciones»: every song of the artist in one list (downloaded, and with an app that can listen, the rest of their
+// discography too), sorted and filtered ----
 type Mode = 'releases' | 'songs'
 type Sort = 'album' | 'date' | 'title' | 'duration'
 const SORTS: { value: Sort; label: string }[] = [
@@ -185,17 +208,26 @@ type Row = { pos: number; date: string; album: string; hit: TrackHit & { date: s
 /** The downloaded songs as catalogue rows (with the release's date, and their place in it, to sort by). */
 // A song both on a single and on its album shows once (the album's: albums go first).
 const KIND_FIRST: Record<string, number> = { album: 0, ep: 1, single: 2 }
-const rows = computed<Row[]>(() => dedupe((page.value?.releases || []).filter((r) => r.status === 'done')
+const ownRows = computed<Row[]>(() => dedupe((page.value?.releases || []).filter((r) => r.status === 'done')
   .sort((a, b) => (KIND_FIRST[a.kind] ?? 3) - (KIND_FIRST[b.kind] ?? 3)).flatMap((r) =>
   (r.files || []).flatMap((f, pos) => (f.path ? [{
     pos, date: r.date || '', album: r.title,
     hit: {
-      id: f.track_id || -hash(f.path), title: f.title || r.title, duration: f.duration || 0, artist_id: r.artist_id,
+      id: f.track_id || -hash(f.path), title: f.title || r.title, duration: f.duration || 0, isrc: f.isrc || null, artist_id: r.artist_id,
       artist_name: f.artist || r.artist_name || page.value?.name || '', album_id: albumOf(r) || null, album_title: r.title,
       cover: r.cover, have: 'done' as const, date: r.date || '',
       file: { path: f.path, release_id: r.release_id, title: f.title, artist: f.artist, album: r.title, cover: r.cover }
     }
   }] : [])))))
+/** The discography's songs (each marked with what one has of it), and what one downloaded that is not among them. */
+const rows = computed<Row[]>(() => {
+  if (!catalog.value.length) return ownRows.value
+  const listed: Row[] = catalog.value.map((t) => ({ pos: t.position || 0, date: t.date || '', album: t.album_title, hit: { ...t, date: t.date || '' } }))
+  const ids = new Set(catalog.value.map((t) => t.id))
+  const keys = new Set(catalog.value.flatMap((t) => recordingKeys({ title: t.title, isrc: t.isrc || null, duration: t.duration })))
+  return [...listed, ...ownRows.value.filter((x) => !ids.has(x.hit.id)
+    && !recordingKeys({ title: x.hit.title, isrc: x.hit.isrc || null, duration: x.hit.duration }).some((k) => keys.has(k)))]
+})
 function dedupe(list: Row[]): Row[] {
   const seen = new Set<number>()
   return list.filter((x) => !seen.has(x.hit.id) && !!seen.add(x.hit.id))
@@ -228,14 +260,15 @@ const hits = computed(() => {
   return sorted.map((x) => x.hit)
 })
 // Play / shuffle in the hero: in «Canciones», what the list shows; else the whole discography one has. An app that can
-// listen to what one does not have: in «Canciones» those too; else their most listened first, then what one has.
-const streams = computed(() => !!files?.stream)
+// listen to what one does not have: in «Canciones» those too; else their most listened first, then the rest of their
+// discography (what one has, while it is asked).
 const shownSongs = computed(() => {
-  if (mode.value === 'songs') return playableSongs(hits.value, streams.value)
+  if (mode.value === 'songs' && rows.value.length) return playableSongs(hits.value, streams.value)
   if (!streams.value) return songs.value
   const popular = playableSongs(top.value, true)
   const there = new Set(popular.map((s) => s.trackId))
-  return [...popular, ...songs.value.filter((s) => !there.has(s.trackId))]
+  const rest = catalog.value.length ? playableSongs(catalog.value, true) : songs.value
+  return [...popular, ...rest.filter((s) => !there.has(s.trackId))]
 })
 
 const summary = computed(() => {
@@ -353,6 +386,6 @@ async function playRelease(r: Release) {
 
 // While its downloads move, the sidebar's counts change: follow them here too.
 const counts = computed(() => JSON.stringify(state.follows.find((f) => f.artist_id === props.id) || null))
-watch(counts, load)
+watch(counts, refresh)
 onMounted(load)
 </script>

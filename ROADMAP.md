@@ -98,3 +98,9 @@ En orden: cada bloque se apoya en los anteriores; dentro de cada uno, de lo más
 - [x] **Dónde está cada canción** (`place.ts`): en este teléfono/equipo, en tu nube o sin descargar, en todas las
   listas, la cola y el reproductor; un resumen en cada disco y lista; cada botón de descargar dice a dónde va. Lo que se
   guarda en el dispositivo se puede parar (`/host/offline/cancel`, `offline_cancel`).
+- [x] **Artistas sin «más escuchadas» en Deezer** (los nuevos, los de solo sencillos): «Populares» sale de su
+  discografía ordenada por escuchas (`rank`), y ▶ y aleatorio están aunque no tengas nada suyo. La pestaña
+  «Canciones» es toda su discografía una vez (`songsOnce`, `/api/artists/<id>/songs`), no solo lo descargado.
+- [x] **ⓘ del artista y del disco** (`CatalogInfo.vue`, `/api/artists/<id>/info` y `/api/albums/<id>/info`): fans,
+  lanzamientos, el primero y el último, género y artistas parecidos; del disco, quién sale, fecha, duración,
+  discográfica, género y UPC.

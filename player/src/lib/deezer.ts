@@ -6,7 +6,7 @@
  * host's, the desktop's): Deezer does not let a web page ask it (no CORS), so the web asks the server instead.
  * What was found (or not) is kept on this device, so a song is asked once.
  */
-import type { SongArtist, SongInfo } from './api.ts'
+import type { AlbumInfo, Artist, ArtistInfo, SongArtist, SongInfo } from './api.ts'
 import type { Song } from './library.ts'
 
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
@@ -22,11 +22,7 @@ const ROLES: Record<string, SongArtist['role']> = { Main: 'main', Featured: 'fea
 
 /** Deezer's song (and its album, when asked) as the player shows it: the same as the server's /api/songs/<id>/info. */
 export function trackInfo(data: any, album: any = null): SongInfo {
-  const people: any[] = data.contributors?.length ? data.contributors : data.artist ? [data.artist] : []
-  const seen = new Set<number>()
-  const artists: SongArtist[] = [...people].sort((a, b) => Number(a.role !== 'Main') - Number(b.role !== 'Main'))
-    .filter((p) => p?.id && !seen.has(p.id) && !!seen.add(p.id))
-    .map((p) => ({ id: p.id, name: p.name || '', role: ROLES[p.role || 'Main'] || 'featured', picture: p.picture_medium || null }))
+  const artists = people(data)
   const own = data.album || {}
   const whole = album || {}
   return {
@@ -38,8 +34,42 @@ export function trackInfo(data: any, album: any = null): SongInfo {
     album: own.id ? {
       id: own.id, title: own.title || whole.title || '', cover: own.cover_medium || null, kind: whole.record_type || '',
       date: whole.release_date || '', tracks: whole.nb_tracks ?? null, label: whole.label || '',
-      genres: (whole.genres?.data || []).map((g: any) => g?.name).filter(Boolean), artist_name: whole.artist?.name || ''
+      genres: genresOf(whole), artist_name: whole.artist?.name || ''
     } : null
+  }
+}
+
+/** Everyone on a song or a release (Deezer's `contributors`), the main ones first, each once. */
+function people(data: any): SongArtist[] {
+  const all: any[] = data.contributors?.length ? data.contributors : data.artist ? [data.artist] : []
+  const seen = new Set<number>()
+  return [...all].sort((a, b) => Number(a.role !== 'Main') - Number(b.role !== 'Main'))
+    .filter((p) => p?.id && !seen.has(p.id) && !!seen.add(p.id))
+    .map((p) => ({ id: p.id, name: p.name || '', role: ROLES[p.role || 'Main'] || 'featured', picture: p.picture_medium || null }))
+}
+const genresOf = (data: any): string[] => (data?.genres?.data || []).map((g: any) => g?.name).filter(Boolean)
+const artistOf = (d: any): Artist => ({ id: d.id, name: d.name || '', picture: d.picture_medium || null, fans: d.nb_fan ?? null, albums: d.nb_album ?? null })
+
+/** Deezer's release (/album/<id>) as its ⓘ shows it: the same as the server's /api/albums/<id>/info. */
+export function albumInfo(data: any): AlbumInfo {
+  return {
+    id: data.id, title: data.title || '', cover: data.cover_medium || null, kind: data.record_type || 'album', date: data.release_date || '',
+    artist_id: data.artist?.id ?? null, artist_name: data.artist?.name || '', tracks: data.nb_tracks ?? null,
+    artists: people(data), label: data.label || '', genres: genresOf(data), duration: data.duration || 0, fans: data.fans ?? null,
+    upc: data.upc || '', explicit: !!data.explicit_lyrics, link: data.link || `https://www.deezer.com/album/${data.id}`
+  }
+}
+
+/** Deezer's artist as their ⓘ shows them (the server's /api/artists/<id>/info): their releases (/artist/<id>/albums) by
+ *  kind, first and last; their genres (those of their newest release, `newest`), and artists like them. */
+export function artistInfo(data: any, albums: any[], related: any[], newest: any = null): ArtistInfo {
+  const releases: Record<string, number> = {}
+  for (const a of albums) { const k = a.record_type || 'album'; releases[k] = (releases[k] || 0) + 1 }
+  const dates = albums.map((a) => a.release_date || '').filter(Boolean).sort()
+  return {
+    ...artistOf(data), picture_big: data.picture_xl || data.picture_big || data.picture_medium || null, releases,
+    first: dates[0] || '', last: dates[dates.length - 1] || '', genres: genresOf(newest),
+    related: related.filter((a) => a?.id).map(artistOf), link: data.link || `https://www.deezer.com/artist/${data.id}`
   }
 }
 

@@ -10,8 +10,8 @@
  * What needs a server (devices, the cloud's playlists, history shared, Spotify…) is not here: those routes answer 404.
  */
 import { Api, type Artist, type DeliveredFile, type Follow, type HeldFile, type Mode, type Release, type Status, type TrackHit } from './api.ts'
-import { trackInfo } from './deezer.ts'
-import { decide, DEFAULT_TYPES, recordingKeys, sameArtist, type Disc, type DiscTrack } from './discography.ts'
+import { albumInfo, artistInfo, trackInfo } from './deezer.ts'
+import { decide, DEFAULT_TYPES, recordingKeys, sameArtist, songsOnce, type Disc, type DiscTrack } from './discography.ts'
 
 export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
 
@@ -178,6 +178,30 @@ class Deezer {
     const tracks = await this.cached('playlist', `/playlist/${id}/tracks`, (p) => this.pages(p))
     return { ...playlistSummary(info), description: info.description || '', songs: tracks.filter((t: any) => t.readable !== false).map(trackSummary) }
   }
+  /** Every song of the artist once (songsOnce), newest release first and each in its order, with its release's date,
+   *  its place on it and how much it is listened to on Deezer (`rank`). */
+  async discographySongs(artistId: number) {
+    const albums: any[] = await this.albumList(artistId)
+    const raw: any[][] = new Array(albums.length)
+    let next = 0
+    await Promise.all(Array.from({ length: Math.min(PARALLEL, albums.length) }, async () => {
+      for (let i = next++; i < albums.length; i = next++) raw[i] = await this.albumTracksRaw(albums[i].id)
+    }))
+    const once = songsOnce(albums.map((a, i) => ({ id: a.id, title: a.title || '', kind: a.record_type || 'album', date: a.release_date || '', cover: null,
+                                                   tracks: raw[i].map((t: any) => ({ id: t.id, title: t.title || '', isrc: t.isrc || null, duration: t.duration || 0 })) })))
+    return albums.map((a, i) => ({ a, tracks: raw[i] })).sort((x, y) => (y.a.release_date || '').localeCompare(x.a.release_date || ''))
+      .flatMap(({ a, tracks }) => tracks.flatMap((t: any, pos: number) => (once.has(`${a.id}:${t.id}`)
+        ? [{ ...trackSummary({ ...t, album: { id: a.id, title: a.title, cover_medium: a.cover_medium } }), date: a.release_date || '', position: pos + 1, rank: t.rank || 0 }]
+        : [])))
+  }
+  /** Everything of an artist (artistInfo): them, their releases, artists like them and their newest release's genres. */
+  async artistDetails(artistId: number) {
+    const [data, albums] = await Promise.all([this.artistRaw(artistId), this.albumList(artistId)])
+    const related = await this.cached('artist', `/artist/${artistId}/related?limit=12`, this.list).catch(() => [])
+    const newest = [...albums].sort((a: any, b: any) => (b.release_date || '').localeCompare(a.release_date || ''))[0]
+    const whole = newest ? await this.albumRaw(newest.id).catch(() => null) : null
+    return artistInfo(data, albums, related.slice(0, 12), whole)
+  }
   /** Every release of the artist with its songs (`fresh`: the list of releases asked again, the songs from the cache). */
   async releases(artistId: number, fresh = false): Promise<Disc[]> {
     const albums = await this.albumList(artistId, fresh)
@@ -314,7 +338,17 @@ export class Pocket {
     if (get && path === '/api/search/albums') return (await this.dz.searchAlbums(q.get('q')!.trim())).map((a: any) => ({ ...a, status: this.kept.rows[a.id]?.status ?? null }))
     if (get && path === '/api/search/tracks') { const h = this.holdings(); return (await this.dz.searchTracks(q.get('q')!.trim())).map((t: any) => this.marked(t, h)) }
     if (get && path === '/api/search/playlists') return this.dz.searchPlaylists(q.get('q')!.trim())
-    if (get && (m = path.match(/^\/api\/artists\/(\d+)\/top$/))) { const h = this.holdings(); return (await this.dz.topTracks(id(), Math.min(50, Number(q.get('limit') || 10)))).map((t: any) => this.marked(t, h)) }
+    // their most listened (Deezer's); without such a list (new artists, those with only singles), their discography's
+    if (get && (m = path.match(/^\/api\/artists\/(\d+)\/top$/))) {
+      const limit = Math.min(50, Number(q.get('limit') || 10))
+      let top: any[] = await this.dz.topTracks(id(), limit)
+      if (!top.length) top = (await this.dz.discographySongs(id())).sort((a, b) => b.rank - a.rank).slice(0, limit)
+      const h = this.holdings()
+      return top.map((t: any) => this.marked(t, h))
+    }
+    if (get && (m = path.match(/^\/api\/artists\/(\d+)\/songs$/))) { const songs = await this.dz.discographySongs(id()); const h = this.holdings(); return songs.map((t) => this.marked(t, h)) }
+    if (get && (m = path.match(/^\/api\/artists\/(\d+)\/info$/))) return this.dz.artistDetails(id())
+    if (get && (m = path.match(/^\/api\/albums\/(\d+)\/info$/))) return albumInfo(await this.dz.albumRaw(id()))
     if (get && (m = path.match(/^\/api\/artists\/(\d+)$/))) return this.artistPage(id(), q.get('quick') === 'true')
     if (get && (m = path.match(/^\/api\/albums\/(\d+)$/))) return this.albumPage(id())
     if (get && (m = path.match(/^\/api\/deezer\/playlists\/(\d+)$/))) {
