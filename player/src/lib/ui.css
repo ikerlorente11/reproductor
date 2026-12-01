@@ -1252,3 +1252,48 @@ a.rp-info-artist:hover { background: var(--rp-surface-2); }
 .rp-phone .rp-hero-actions .rp-btn.rp-primary:not(.rp-round-btn) { padding: 8px 12px; gap: 5px; }
 /* the copy-on-this-device button: the device it keeps it on, small at its corner (not the cloud's download) */
 .rp-act .rp-act-where { position: absolute; right: 2px; top: 2px; width: 14px !important; height: 14px !important; }
+
+/* ---- the search (SearchView, DeviceSearchView): a title, a big box, its kinds once something is typed, and «Recientes» ---- */
+.rp-searchpage { gap: 14px; }
+.rp-search-title { font-size: 28px; margin: 2px 0 0; }
+.rp-searchbox { position: relative; display: flex; align-items: center; width: 100%; max-width: 680px; height: 52px; border-radius: 14px;
+  background: var(--rp-surface-3); border: 1.5px solid transparent; transition: border-color .15s, background .15s, box-shadow .15s; }
+.rp-searchbox:focus-within { background: var(--rp-surface); border-color: var(--rp-accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--rp-accent) 20%, transparent); }
+.rp-searchbox > .rp-i-search { position: absolute; left: 16px; width: 22px; height: 22px; opacity: .75; pointer-events: none; }
+.rp-searchbox:focus-within > .rp-i-search { color: var(--rp-accent); opacity: 1; }
+.rp-searchbox input { flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: inherit; font: inherit;
+  font-size: 16px; font-weight: 550; padding: 0 50px 0 50px; }
+.rp-searchbox input::placeholder { color: var(--rp-muted); font-weight: 400; }
+.rp-searchbox input::-webkit-search-cancel-button, .rp-searchbox input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
+.rp-searchbox-clear { position: absolute; right: 6px; width: 40px; height: 40px; border-radius: 50%; border: 0; padding: 0; background: transparent;
+  color: inherit; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 18px; }
+.rp-searchbox-clear:hover { background: var(--rp-surface-2); }
+/* the kinds: one row that slides sideways on a phone */
+.rp-search-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; max-width: 100%; }
+.rp-search-tabs::-webkit-scrollbar { display: none; }
+.rp-search-tabs .rp-chip { flex: none; padding: 7px 16px; font-size: 14px; font-weight: 600; border-color: transparent; background: var(--rp-surface-3); }
+.rp-search-tabs .rp-chip.on { background: var(--rp-accent); color: var(--rp-on-accent); border-color: var(--rp-accent); }
+/* nothing searched yet, nor recent: what one can find here */
+.rp-search-start { display: grid; justify-items: center; text-align: center; gap: 8px; padding: 36px 22px; max-width: 680px; border-radius: 20px; line-height: 1.5;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--rp-accent) 18%, var(--rp-surface-2)), var(--rp-surface-2) 70%); }
+.rp-search-start-icon { width: 64px; height: 64px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; margin-bottom: 4px;
+  background: color-mix(in srgb, var(--rp-accent) 22%, transparent); color: var(--rp-accent); font-size: 28px; }
+.rp-search-start strong { font-size: 18px; }
+/* «Recientes» */
+.rp-recents { display: grid; gap: 4px; max-width: 760px; }
+.rp-recents-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.rp-recents-head .rp-h2 { margin: 0; }
+.rp-recents-list li { padding-right: 4px; }
+.rp-recent-query { display: inline-flex; align-items: center; justify-content: center; background: var(--rp-surface-3); color: var(--rp-muted); font-size: 22px; }
+.rp-recent-x { width: 40px; height: 40px; flex: none; border-radius: 50%; border: 0; padding: 0; background: transparent; color: var(--rp-muted);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer; font-size: 16px; }
+.rp-recent-x:hover { background: var(--rp-surface-3); color: inherit; }
+.rp-recents-more { justify-self: start; }
+.rp-phone .rp-search-title { font-size: 26px; margin-top: 6px; }
+.rp-phone .rp-recents .rp-result-pic { width: 48px; height: 48px; }
+/* a phone, nothing typed and the box not touched: the box halfway down, under the thumb; touched, it slides up */
+.rp-search-top { display: grid; gap: 14px; transition: padding-top .3s cubic-bezier(.2, .8, .2, 1); }
+.rp-phone .rp-search-rest .rp-search-top { padding-top: max(16px, calc(44vh - 140px)); }
+.rp-phone .rp-search-rest .rp-search-title { font-size: 34px; }
+.rp-search-title { transition: font-size .3s cubic-bezier(.2, .8, .2, 1); }

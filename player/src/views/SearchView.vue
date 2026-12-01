@@ -1,22 +1,31 @@
 <template>
-  <section class="rp-page">
-    <header class="rp-page-head">
-      <input ref="input" v-model="query" class="rp-search" type="search" placeholder="¿Qué quieres escuchar?" aria-label="Buscar"
-             @keydown.enter="runNow" />
-    </header>
-    <nav class="rp-tabs" role="tablist">
+  <section :class="['rp-page', 'rp-searchpage', { 'rp-search-rest': rest }]">
+    <div class="rp-search-top">
+      <h1 class="rp-h1 rp-search-title">Buscar</h1>
+      <SearchBox ref="box" v-model="query" placeholder="Artistas, canciones, discos o listas" @enter="enter" @focus="onFocus" @blur="onBlur" />
+    </div>
+    <nav v-if="query.trim()" class="rp-tabs rp-search-tabs" role="tablist">
       <button v-for="t in TABS" :key="t.value" role="tab" :aria-selected="tab === t.value" :class="['rp-chip', { on: tab === t.value }]"
               @click="setTab(tab === t.value && t.value !== 'all' ? 'all' : t.value)">{{ t.label }}</button>
     </nav>
     <p v-if="error" class="rp-banner rp-banner-error">{{ error }}</p>
-    <p v-else-if="busy" class="rp-muted"><span class="rp-spin"></span> Buscando…</p>
+    <p v-else-if="busy && !count" class="rp-muted"><span class="rp-spin"></span> Buscando…</p>
     <p v-else-if="query.trim() && searched && !count" class="rp-muted">Nada con «{{ query.trim() }}» en el catálogo.</p>
-    <p v-else-if="!query.trim()" class="rp-muted">Busca en el catálogo de Deezer. «Seguir» y «Guardar» lo ponen en tu biblioteca sin descargar nada; «Descargar» lo baja a {{ where }}.</p>
+    <template v-else-if="!query.trim()">
+      <SearchRecents @pick="pick" />
+      <div v-if="!recents.list.length" class="rp-search-start">
+        <span class="rp-search-start-icon"><i class="rp-i rp-i-search" aria-hidden="true"></i></span>
+        <strong>Todo el catálogo, a un toque</strong>
+        <span class="rp-muted">Artistas, discos, canciones y listas de Deezer. Suena al momento; «Seguir» y «Guardar» lo ponen en tu
+          biblioteca sin descargar nada, y «Descargar» lo baja a {{ where }}.</span>
+        <span class="rp-muted rp-small">Lo que busques y abras quedará aquí, en «Recientes».</span>
+      </div>
+    </template>
 
     <h2 v-if="tab === 'all' && artists.length" class="rp-h2 rp-search-sec">Artistas <a v-if="artists.length > LIMIT.artists" href="#" class="rp-small rp-muted" @click.prevent="setTab('artists')">Ver todos</a></h2>
     <ul v-if="(tab === 'all' || tab === 'artists') && artists.length" class="rp-results">
       <li v-for="a in cut(artists, 'artists')" :key="a.id">
-        <a href="#" class="rp-result" @click.prevent="go({ v: 'artist', id: a.id })">
+        <a href="#" class="rp-result" @click.prevent="openArtist(a)">
           <img v-if="a.picture" :src="a.picture" alt="" loading="lazy" class="rp-result-pic" />
           <span v-else class="rp-result-pic rp-artist-none"><i class="rp-i rp-i-artist" aria-hidden="true"></i></span>
           <span class="rp-result-text">
@@ -56,7 +65,7 @@
     <h2 v-if="tab === 'all' && lists.length" class="rp-h2 rp-search-sec">Listas <a v-if="lists.length > LIMIT.playlists" href="#" class="rp-small rp-muted" @click.prevent="setTab('playlists')">Ver todas</a></h2>
     <ul v-if="(tab === 'all' || tab === 'playlists') && lists.length" class="rp-results">
       <li v-for="l in cut(lists, 'playlists')" :key="l.id">
-        <a href="#" class="rp-result" @click.prevent="go({ v: 'dzlist', id: l.id })">
+        <a href="#" class="rp-result" @click.prevent="openList(l)">
           <img v-if="l.cover" :src="l.cover" alt="" loading="lazy" class="rp-result-pic rp-square" />
           <span v-else class="rp-result-pic rp-square rp-cover-none"><i class="rp-i rp-i-playlist" aria-hidden="true"></i></span>
           <span class="rp-result-text">
@@ -72,7 +81,10 @@
 
 <script setup lang="ts">
 import { isSaved, toggleSaved } from '../lib/saved'
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { keepSearch, lastSearch, recents, remember, type Recent } from '../lib/searchmemory'
+import SearchBox from './SearchBox.vue'
+import SearchRecents from './SearchRecents.vue'
 import type { AlbumHit, Artist, DeezerPlaylistHit, TrackHit } from '../lib/api'
 import { fmtFans, kindLabel, statusLabel, fmtDate } from '../lib/library'
 import { useStore } from '../lib/store'
@@ -87,7 +99,7 @@ const TABS: { value: Tab; label: string }[] = [
 
 const props = defineProps<{ q: string; tab?: string }>()
 const { api, state, go, notify, where } = useStore()
-const input = ref<HTMLInputElement>()
+const box = ref<InstanceType<typeof SearchBox>>()
 const query = ref(props.q)
 const tab = ref<Tab>((TABS.some((t) => t.value === props.tab) ? props.tab : 'all') as Tab)
 // In «Todo», a few of each kind (with «Ver todos» to see the rest).
@@ -113,8 +125,14 @@ async function run() {
   const q = query.value.trim()
   // Keep the words in the URL (back from an artist lands on the same results), without a history entry.
   go({ v: 'search', ...(q ? { q } : {}), ...(tab.value !== 'all' ? { tab: tab.value } : {}) }, true)
+  keepSearch({ q, tab: tab.value })
   if (!q) { artists.value = []; albums.value = []; lists.value = []; tracks.value = []; searched.value = ''; return }
   if (searched.value === `${tab.value}:${q}`) return
+  // back to the last search: its results at once (then asked again, quietly, for what changed)
+  const kept = lastSearch().results as Results | null
+  if (kept && kept.key === `${tab.value}:${q}` && !searched.value) {
+    artists.value = kept.artists; albums.value = kept.albums; tracks.value = kept.tracks; lists.value = kept.lists
+  }
   const mine = ++seq
   busy.value = true
   error.value = ''
@@ -131,7 +149,10 @@ async function run() {
     else if (tab.value === 'albums') albums.value = await api.searchAlbums(q)
     else if (tab.value === 'playlists') lists.value = await api.searchPlaylists(q)
     else tracks.value = await api.searchTracks(q)
-    if (mine === seq) searched.value = `${tab.value}:${q}`
+    if (mine === seq) {
+      searched.value = `${tab.value}:${q}`
+      keepSearch({ results: { key: searched.value, artists: artists.value, albums: albums.value, tracks: tracks.value, lists: lists.value } satisfies Results })
+    }
   } catch (err: any) {
     if (mine === seq) error.value = `No se pudo buscar: ${err?.message || err}`
   } finally {
@@ -139,6 +160,49 @@ async function run() {
   }
 }
 function runNow() { clearTimeout(timer); run() }
+interface Results { key: string; artists: Artist[]; albums: AlbumHit[]; tracks: TrackHit[]; lists: DeezerPlaylistHit[] }
+
+// ---- «Recientes» (searchmemory.ts): the words searched, and what is opened from the results ----
+/** the words, once they found something (Enter, opening a result, or leaving the page with its results) */
+let remembered = ''
+function rememberQuery() {
+  const q = query.value.trim()
+  // once per words (leaving after opening a result does not put the words back above it)
+  if (q && q !== remembered && searched.value.endsWith(`:${q}`) && count.value) { remember({ kind: 'query', name: q }); remembered = q }
+}
+function enter() {
+  runNow()
+  box.value?.blur()   // a phone: the keyboard goes, the results show
+}
+function openArtist(a: Artist) {
+  rememberQuery()
+  remember({ key: `artist:${a.id}`, kind: 'artist', name: a.name, note: 'Artista', picture: a.picture, view: { v: 'artist', id: a.id } })
+  go({ v: 'artist', id: a.id })
+}
+function openList(l: DeezerPlaylistHit) {
+  rememberQuery()
+  remember({ key: `dzlist:${l.id}`, kind: 'dzlist', name: l.title, note: ['Lista', l.owner && `de ${l.owner}`].filter(Boolean).join(' · '), picture: l.cover, view: { v: 'dzlist', id: l.id } })
+  go({ v: 'dzlist', id: l.id })
+}
+function pick(r: Recent) {
+  if (r.kind === 'query' || !r.view) {
+    query.value = r.name
+    remember({ kind: 'query', name: r.name })
+    runNow()
+    return
+  }
+  remember(r)
+  go(r.view)
+}
+onBeforeUnmount(() => { clearTimeout(timer); clearTimeout(restTimer); rememberQuery() })
+// ---- a phone: until one touches the box, it waits halfway down (where the thumb is); touched, it goes up ----
+const focused = ref(false)
+let restTimer: ReturnType<typeof setTimeout> | undefined
+const rest = computed(() => !query.value.trim() && !focused.value)
+function onFocus() { clearTimeout(restTimer); focused.value = true }
+// a moment before it comes down again: a recent touched as the keyboard goes is not moved from under the finger
+function onBlur() { clearTimeout(restTimer); restTimer = setTimeout(() => { focused.value = false }, 300) }
+
 function setTab(t: Tab) { tab.value = t; runNow() }
 watch(query, () => { clearTimeout(timer); timer = setTimeout(run, 350) })
 
@@ -147,7 +211,12 @@ function quickFollow(a: Artist) {
   const on = toggleSaved('artist', a.id, { name: a.name, picture: a.picture, note: 'Artista' })
   notify(on ? `Sigues a ${a.name}: está en tu biblioteca.` : `Ya no sigues a ${a.name}.`)
 }
-function openAlbum(a: AlbumHit) { go({ v: 'release', id: a.id }) }
+function openAlbum(a: AlbumHit) {
+  rememberQuery()
+  remember({ key: `release:${a.id}`, kind: 'release', name: a.title, note: [kindLabel(a.kind), a.artist_name].filter(Boolean).join(' · '), picture: a.cover,
+             view: { v: 'release', id: a.id } })
+  go({ v: 'release', id: a.id })
+}
 async function downloadAlbum(a: AlbumHit) {
   downloading.value = a.id
   try {
@@ -162,7 +231,7 @@ async function refreshTracks() {
 }
 
 onMounted(() => {
-  if (!isPhone.value) input.value?.focus()   // on a phone the keyboard would cover the tabs: it opens on touching the box
+  if (!isPhone.value) box.value?.focus()   // on a phone the keyboard would cover the tabs: it opens on touching the box
   if (query.value.trim()) run()
 })
 </script>

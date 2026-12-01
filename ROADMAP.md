@@ -104,3 +104,8 @@ En orden: cada bloque se apoya en los anteriores; dentro de cada uno, de lo más
 - [x] **ⓘ del artista y del disco** (`CatalogInfo.vue`, `/api/artists/<id>/info` y `/api/albums/<id>/info`): fans,
   lanzamientos, el primero y el último, género y artistas parecidos; del disco, quién sale, fecha, duración,
   discográfica, género y UPC.
+- [x] **Buscador más cómodo** (`SearchView`, `SearchBox`, `SearchRecents`, `searchmemory.ts`): título y caja grande con
+  lupa y ✕; en el móvil, sin nada escrito la caja espera a media pantalla (bajo el pulgar) y al tocarla sube. Las
+  pestañas (Todo, Artistas…) solo con algo escrito, en una fila que se desliza. «Recientes» con lo que buscaste y lo
+  que abriste desde los resultados (en este dispositivo), cada uno con su ✕. «Buscar» vuelve a tu última búsqueda con
+  sus resultados en vez de a una caja vacía.

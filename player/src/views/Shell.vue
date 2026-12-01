@@ -10,7 +10,7 @@
       </div>
       <nav class="rp-nav">
         <a href="#" :class="{ on: view.v === 'home' }" @click.prevent="go({ v: 'home' })"><span class="rp-ni"><i class="rp-i rp-i-home" aria-hidden="true"></i></span> Inicio</a>
-        <a href="#" :class="{ on: view.v === 'search' }" @click.prevent="go({ v: 'search' })"><span class="rp-ni"><i class="rp-i rp-i-search" aria-hidden="true"></i></span> Buscar</a>
+        <a href="#" :class="{ on: view.v === 'search' }" @click.prevent="view.v !== 'search' && go(searchView())"><span class="rp-ni"><i class="rp-i rp-i-search" aria-hidden="true"></i></span> Buscar</a>
         <a v-if="engine && !server" href="#" :class="{ on: view.v === 'get' }" @click.prevent="go({ v: 'get' })"><span class="rp-ni"><i class="rp-i rp-i-download" aria-hidden="true"></i></span> Descargar música</a>
         <template v-if="server">
           <a href="#" :class="{ on: view.v === 'downloads' }" @click.prevent="go({ v: 'downloads' })">
@@ -240,6 +240,7 @@ import { nowPlaying, play, setLocalizer, setRadio, setResolver, setSourceOf } fr
 import { localizer } from '../lib/localize'
 import { radioSongs } from '../lib/radio'
 import { listKey } from '../lib/sources'
+import { searchView } from '../lib/searchmemory'
 import { control, startConnect, stopConnect, type Me } from '../lib/connect'
 import { startHandoff, stopHandoff } from '../lib/handoff'
 import { startPrefs, stopPrefs } from '../lib/prefs'
@@ -635,7 +636,8 @@ watch(() => view.value.v, (v) => {
 }, { immediate: true })
 function openTab(t: Tab) {
   if (tab.value === t.key && view.value.v === t.view.v) { mainEl.value?.scrollTo({ top: 0, behavior: 'smooth' }); return }
-  go(t.view)
+  // «Buscar»: back to the last search, as it was (searchmemory.ts)
+  go(t.key === 'search' ? searchView() : t.view)
 }
 function goBack() { if (history.length > 1) history.back(); else go({ v: 'home' }) }
 const pinned = computed(() => [
