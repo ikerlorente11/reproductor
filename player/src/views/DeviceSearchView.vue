@@ -10,8 +10,8 @@
       <span>Para buscar también artistas y discos que no tienes y descargarlos, <a href="#" @click.prevent="go({ v: 'get' })">instala el motor de descargas</a>.</span>
     </p>
     <template v-if="!embedded && !q">
-      <SearchRecents :kinds="['query', 'lartist', 'lalbum']" @pick="pick" />
-      <div v-if="!recents.list.some((r) => ['query', 'lartist', 'lalbum'].includes(r.kind))" class="rp-search-start">
+      <SearchRecents v-if="focused" :kinds="['query', 'lartist', 'lalbum']" @pick="pick" />
+      <div v-else class="rp-search-start">
         <span class="rp-search-start-icon"><i class="rp-i rp-i-search" aria-hidden="true"></i></span>
         <strong>Tu música, a un toque</strong>
         <span class="rp-muted">Busca por canción, artista o disco entre la música de {{ here }}.</span>
@@ -82,7 +82,7 @@ function openArtist(a: { name: string; cover?: string | null }) {
   go({ v: 'lartist', name: a.name })
 }
 function pick(r: Recent) {
-  if (r.kind === 'query' || !r.view) { query.value = r.name; remember({ kind: 'query', name: r.name }); update(); return }
+  if (r.kind === 'query' || !r.view) { box.value?.blur(); query.value = r.name; remember({ kind: 'query', name: r.name }); update(); return }
   remember(r)
   go(r.view)
 }
@@ -99,5 +99,5 @@ const artists = computed(() => (lib.tracks, device!.artists.filter((a) => matche
 const albums = computed(() => (lib.tracks, device!.albums.filter((a) => matchesName(`${a.title} ${a.artist}`, q.value))))
 const tracks = computed(() => searchTracks(lib.tracks, q.value))
 const songs = computed(() => device!.songs(tracks.value.slice(0, props.embedded ? 10 : 100)))
-onMounted(() => { if (!props.embedded && !isPhone.value) box.value?.focus() })
+onMounted(() => { if (!props.embedded && !isPhone.value) { box.value?.focus(); focused.value = false } })
 </script>

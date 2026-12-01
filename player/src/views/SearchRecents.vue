@@ -1,5 +1,5 @@
 <template>
-  <section v-if="list.length" class="rp-recents">
+  <section v-if="list.length" class="rp-recents" @mousedown.prevent>
     <div class="rp-recents-head">
       <h2 class="rp-h2">Recientes</h2>
       <button class="rp-btn rp-small" @click="forgetAll">Borrar todo</button>

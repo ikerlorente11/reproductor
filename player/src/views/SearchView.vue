@@ -12,13 +12,13 @@
     <p v-else-if="busy && !count" class="rp-muted"><span class="rp-spin"></span> Buscando…</p>
     <p v-else-if="query.trim() && searched && !count" class="rp-muted">Nada con «{{ query.trim() }}» en el catálogo.</p>
     <template v-else-if="!query.trim()">
-      <SearchRecents @pick="pick" />
-      <div v-if="!recents.list.length" class="rp-search-start">
+      <SearchRecents v-if="focused" @pick="pick" />
+      <div v-else class="rp-search-start">
         <span class="rp-search-start-icon"><i class="rp-i rp-i-search" aria-hidden="true"></i></span>
         <strong>Todo el catálogo, a un toque</strong>
         <span class="rp-muted">Artistas, discos, canciones y listas de Deezer. Suena al momento; «Seguir» y «Guardar» lo ponen en tu
           biblioteca sin descargar nada, y «Descargar» lo baja a {{ where }}.</span>
-        <span class="rp-muted rp-small">Lo que busques y abras quedará aquí, en «Recientes».</span>
+        <span class="rp-muted rp-small">{{ recents.list.length ? 'Toca la caja para ver lo último que buscaste.' : 'Lo que busques y abras quedará en «Recientes», al tocar la caja.' }}</span>
       </div>
     </template>
 
@@ -186,6 +186,7 @@ function openList(l: DeezerPlaylistHit) {
 }
 function pick(r: Recent) {
   if (r.kind === 'query' || !r.view) {
+    box.value?.blur()
     query.value = r.name
     remember({ kind: 'query', name: r.name })
     runNow()
@@ -231,7 +232,8 @@ async function refreshTracks() {
 }
 
 onMounted(() => {
-  if (!isPhone.value) box.value?.focus()   // on a phone the keyboard would cover the tabs: it opens on touching the box
+  // ready to type on a wide screen (not a phone: its keyboard would cover the page), but «Recientes» only once touched
+  if (!isPhone.value) { box.value?.focus(); focused.value = false }
   if (query.value.trim()) run()
 })
 </script>
