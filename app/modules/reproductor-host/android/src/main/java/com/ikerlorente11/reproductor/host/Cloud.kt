@@ -158,26 +158,54 @@ class Cloud(private val settings: Settings, private val events: Events) {
             val path = synchronized(queue) {
                 (queue.poll() ?: run { done = 0; total = 0; running = false; null }).also { copying = it }
             } ?: return
-            val error = try { copyOne(path); null } catch (e: Exception) { e.message ?: e.toString() }
+            val error = try { copyRetrying(path); null } catch (e: Throwable) { reason(e) }
+            if (error != null) Log.w("reproductor", "copia sin conexión fallida: $path: $error")
             val (d, t) = synchronized(queue) { copying = null; done++; done to total }
             events.send("offline-progress", JSONObject().put("done", d).put("total", t)
                 .put("path", if (error == null) path else JSONObject.NULL)
+                .put("failed", if (error == null) JSONObject.NULL else path)
+                .put("reason", error ?: JSONObject.NULL)
                 .put("error", if (error == null) JSONObject.NULL else "No se pudo guardar «${path.substringAfterLast('/')}»: $error"))
         }
     }
 
+    /** A cut of the network (the phone locked, a change of wifi) is tried again a couple of times before giving up. */
+    private fun copyRetrying(path: String) {
+        var wait = 2_000L
+        for (attempt in 1..3) {
+            try { copyOne(path); return } catch (e: IOException) {
+                // the phone not letting the file be made is not a cut: it would fail the same
+                if (attempt == 3 || e is java.io.FileNotFoundException) throw e
+                Log.i("reproductor", "copia sin conexión: reintento $attempt de $path: ${e.message}")
+                Thread.sleep(wait)
+                wait *= 3
+            }
+        }
+    }
+
+    /** Why a copy failed, in words. */
+    private fun reason(e: Throwable): String = when (e) {
+        is NotFound -> "ya no está en la nube (se movió o se borró)"
+        is java.net.UnknownHostException, is java.net.ConnectException, is java.net.SocketTimeoutException -> "sin conexión con la nube"
+        is java.io.FileNotFoundException -> "el teléfono no deja crear el archivo (${e.message})"
+        else -> e.message ?: e.javaClass.simpleName
+    }
+
     private fun copyOne(path: String) {
-        val target = local(path) ?: throw IllegalStateException("fuera de la música")
+        val target = local(path) ?: throw IllegalStateException("está fuera de la carpeta de música")
         if (target.isFile) return
         val c = need()
         copies.newCall(Request.Builder().url(urlOf(c, path)).header("Authorization", c.auth).build()).execute().use { res ->
+            if (res.code == 404) throw NotFound()
             if (!res.isSuccessful) throw IllegalStateException("la nube respondió ${res.code}")
-            target.parentFile?.mkdirs()
-            val part = File(target.path + ".part")
+            val dir = target.parentFile ?: throw IllegalStateException("sin carpeta")
+            if (!dir.isDirectory && !dir.mkdirs()) throw IllegalStateException("no se pudo crear la carpeta «${dir.name}»")
+            // short and its own: the song's name plus «.part» could pass the 255 bytes a name may have
+            val part = File(dir, ".copia-${Integer.toHexString(path.hashCode())}.part")
             try {
                 part.outputStream().use { out -> res.body!!.byteStream().copyTo(out, 256 * 1024) }
             } catch (e: IOException) { part.delete(); throw e }
-            if (!part.renameTo(target)) { part.delete(); throw IllegalStateException("no se pudo dejar en su sitio") }
+            if (!part.renameTo(target)) { part.delete(); throw IllegalStateException("no se pudo dejar en su sitio («${target.name}»)") }
         }
     }
 

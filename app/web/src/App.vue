@@ -18,7 +18,7 @@ import {
 } from 'reproductor-player'
 import 'reproductor-player/ui.css'
 import { androidDevice, androidOffline, cloud, host, hostFetch, hostUrl, info, nativeOutput, openUri, secrets, tellApp } from './lib/host'
-import { connect, disconnect, savedConnection, type Connection, type Server } from './lib/server'
+import { connect, disconnect, resume, savedConnection, type Connection, type Server } from './lib/server'
 import SettingsView from './SettingsView.vue'
 
 /**
@@ -149,18 +149,29 @@ onMounted(async () => {
     }
     if (about.device) me.name = `Android · ${about.device}`
   }
+  // the server saved, if any (while developing, `?pocket` tries the app without it, leaving it saved): at once, as it
+  // was left (its lists, what is kept on the phone), also without connection; then it is checked
+  const saved = import.meta.env.DEV && new URLSearchParams(location.search).has('pocket') ? null : await savedConnection().catch(() => null)
+  const quick = saved ? await resume(saved).catch(() => null) : null
+  if (quick) server.value = quick
+  const checked = saved ? checkServer(saved, quick) : null
   await device.start().catch((err) => { device.state.error = String(err?.message || err) })
   remotes.start()
   tellApp({ type: 'ready' })
-  // the server saved, if any (while developing, `?pocket` tries the app without it, leaving it saved)
-  const saved = import.meta.env.DEV && new URLSearchParams(location.search).has('pocket') ? null : await savedConnection().catch(() => null)
-  if (saved) {
-    try { server.value = await connect(saved, undefined, me.name) } catch (err: any) {
-      serverError.value = `No se pudo conectar con ${saved.url}: ${err?.message || err}`
-      savedServer.value = saved
-    }
-  }
+  await checked
 })
+/** The saved server asked (where its cloud is, the app's password still good). Opened already: it stays even without
+ *  connection (its pages say so); only a password no longer good takes it away, to write it again in Ajustes. */
+async function checkServer(saved: Connection, opened: Server | null) {
+  try {
+    const checked = await connect(saved, undefined, me.name)
+    if (!opened) server.value = checked
+  } catch (err: any) {
+    serverError.value = `No se pudo conectar con ${saved.url}: ${err?.message || err}`
+    savedServer.value = saved
+    if (opened && err?.status === 401 && server.value === opened) server.value = null
+  }
+}
 // the permission given later (the library reads it then): Ajustes stops asking for it
 device.backend.onChanged((error) => { allowed.value = !error || !/permiso/.test(error) })
 device.backend.onProgress((p) => { if (p.done > 0) allowed.value = true })

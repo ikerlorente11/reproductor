@@ -28,6 +28,31 @@ export async function savedConnection(): Promise<Connection | null> {
 
 const account = (c: Connection) => `server:${c.username}@${new URL(c.url).host}`
 
+/** What the server said of itself the last time (where its cloud and its soundlift are), to open with it at once. */
+const INFO = 'server.info'
+interface Info { name?: string; cloud?: string; webdav?: string; soundlift?: string | null }
+
+function build(connection: Connection, secret: string, info: Info): Server {
+  const auth = Api.basic(connection.username, secret)
+  const api = new Api(connection.url, auth)
+  api.fetch = hostFetch
+  const sl = new Soundlift(info.soundlift || '', auth)
+  sl.fetch = hostFetch
+  return { connection, api, sl }
+}
+
+/** The saved server at once, without asking it anything (also without connection): its pages show what was kept of
+ *  them, and the songs kept on the phone play. [connect] checks it after. null when it cannot be (not connected yet
+ *  with this version of the page, or without its password). */
+export async function resume(c: Connection): Promise<Server | null> {
+  const p = await prefs.all()
+  let info: Info
+  try { info = JSON.parse(p[INFO] || '') } catch (_) { return null }
+  if (!info?.webdav) return null
+  const secret = await secrets.get(account(c)).catch(() => null)
+  return secret ? build({ ...c, url: c.url.trim().replace(/\/+$/, '') }, secret, info) : null
+}
+
 /** An app password of this app in the cloud (OpenCloud's /auth-app/tokens), made with the person's normal one. */
 async function mintAppPassword(cloudUrl: string, username: string, password: string, device: string): Promise<string> {
   const q = new URLSearchParams({ label: `El Reproductor · ${device}`.slice(0, 100), expiry: '8760h' })
@@ -52,7 +77,7 @@ export async function connect(c: Connection, password: string | undefined, devic
   let secret = password ?? ((await secrets.get(account(connection)).catch(() => null)) || '')
   if (!secret) throw Object.assign(new Error('vuelve a escribir tu contraseña'), { status: 401 })
   const fresh = password !== undefined
-  let info: { name?: string; cloud?: string; webdav?: string; soundlift?: string | null }
+  let info: Info
   try {
     const res = await hostFetch(`${url}/api/info`)
     info = await res.json()
@@ -61,9 +86,8 @@ export async function connect(c: Connection, password: string | undefined, devic
   }
   if (info.name !== 'reproductor' || !info.webdav) throw new Error('esa dirección no es un servidor de El Reproductor')
   if (fresh) secret = await mintAppPassword(info.cloud || info.webdav.replace(/\/remote\.php\/webdav$/, ''), connection.username, secret, device)
-  const auth = Api.basic(connection.username, secret)
-  const api = new Api(url, auth)
-  api.fetch = hostFetch
+  const server = build(connection, secret, info)
+  const { api } = server
   let status: { connected: boolean }
   try {
     status = await api.cloud()
@@ -74,17 +98,17 @@ export async function connect(c: Connection, password: string | undefined, devic
   }
   if (!status.connected) await api.connectCloud(secret)
   await cloud.set({ webdav: info.webdav, user: connection.username, password: secret })
-  const sl = new Soundlift(info.soundlift || '', auth)
-  sl.fetch = hostFetch
+  const known = JSON.stringify({ cloud: info.cloud, webdav: info.webdav, soundlift: info.soundlift || '' })
+  if ((await prefs.all().catch(() => ({} as Record<string, string>)))[INFO] !== known) await prefs.set({ [INFO]: known }).catch(() => {})
   if (fresh) {
     await prefs.set({ 'server.url': url, 'server.username': connection.username, 'server.name': connection.name.trim() })
     await secrets.set(account(connection), secret)   // only the app's: the person's is forgotten
   }
-  return { connection, api, sl }
+  return server
 }
 
 export async function disconnect(c: Connection): Promise<void> {
-  await prefs.set({ 'server.url': null, 'server.username': null, 'server.name': null })
+  await prefs.set({ 'server.url': null, 'server.username': null, 'server.name': null, [INFO]: null })
   await secrets.delete(account(c)).catch(() => {})
   await cloud.set(null)
 }

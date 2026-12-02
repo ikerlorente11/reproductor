@@ -79,6 +79,8 @@
           <li>Artistas: ▶, aleatorio y «Populares» también en los que Deezer no tiene «más escuchadas» (los nuevos, los de solo sencillos), sin tener nada suyo; y «Canciones» es toda su discografía, no solo lo descargado.</li>
           <li>ⓘ en cada artista y disco: fans, lanzamientos, género y artistas parecidos; del disco, quién sale, la fecha, la duración y la discográfica.</li>
           <li>Buscador nuevo: la caja espera a media pantalla y sube al tocarla; «Recientes» con lo último que buscaste y abriste; y «Buscar» vuelve a tu última búsqueda.</li>
+          <li>Listas al momento: «Tu biblioteca» y cada lista salen como las dejaste (también sin conexión) mientras llega lo último; una lista larga ya no se cuelga mientras se guarda en el teléfono, y lo que no se pudo guardar sale en Descargas con el motivo.</li>
+          <li>Una canción que añades a una lista sale con las demás; las opciones de «⋮» salen en la misma línea de la canción, y la cabecera de un disco sin descargar ya no se descoloca.</li>
         </ul>
         <h3 class="ra-news-h">Novedades de la 0.5.0</h3>
         <ul class="ra-news">
