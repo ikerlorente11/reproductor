@@ -73,6 +73,11 @@
     <template #about>
       <section class="ra-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="ra-news-h">Novedades de la 0.5.2</h3>
+        <ul class="ra-news">
+          <li>Siempre en vertical: girar el móvil ya no descoloca las páginas.</li>
+          <li>Guardar en el teléfono aguanta los cortes de red (lo reintenta solo) y cada canción que no se pudo guardar dice por qué.</li>
+        </ul>
         <h3 class="ra-news-h">Novedades de la 0.5.1</h3>
         <ul class="ra-news">
           <li>Icono nuevo: un vinilo con ▶ (también con los iconos temáticos de Android).</li>

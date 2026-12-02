@@ -2,8 +2,8 @@
   "expo": {
     "name": "El Reproductor",
     "slug": "reproductor",
-    "version": "0.5.1",
-    "orientation": "default",
+    "version": "0.5.2",
+    "orientation": "portrait",
     "scheme": "reproductor",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -13,7 +13,7 @@
     ],
     "android": {
       "package": "com.ikerlorente11.reproductor",
-      "versionCode": 9,
+      "versionCode": 10,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundImage": "./assets/adaptive-background.png",
