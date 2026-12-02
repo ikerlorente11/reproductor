@@ -233,6 +233,7 @@ import type { Api } from '../lib/api'
 import type { DeviceLibrary } from '../lib/device'
 import type { LocalEngine } from '../lib/engine'
 import type { Offline } from '../lib/offline'
+import { Memo } from '../lib/memo'
 import { createList, mine } from '../lib/mine'
 import { Soundlift, soundliftState } from '../lib/soundlift'
 import { isAudioName, isBusy, libraryArtists, releaseSongs, type Song } from '../lib/library'
@@ -336,6 +337,8 @@ const cloudName = props.cloudName || 'tu nube'
 const where = props.where || 'tu nube'
 /** this device in words; the cloud of a server in words, '' when what is downloaded stays here (pocket, the PC's engine) */
 const here = props.here ?? (device || offline ? 'este equipo' : '')
+/** an app with a server keeps what its pages showed, to show it at once next time (and without connection) */
+const memo = server && !pocket && here ? new Memo(api.baseUrl) : null
 const cloud = server && !pocket && !props.where?.startsWith('este') ? where : ''
 const rootPath = `/${musicRoot}`
 const state = createState()
@@ -354,10 +357,14 @@ function notify(text: string, error = false) {
   toastTimer = setTimeout(() => { toast.text = '' }, error ? 7000 : 3500)
 }
 
+/** what came from the server in this run (what was kept from the last one does not replace it) */
+const fresh = { follows: false, playlists: false, albums: false }
 async function refreshFollows() {
   try {
     state.follows = await api.follows()
+    fresh.follows = true
     state.loaded = true
+    memo?.put('follows', state.follows)
   } catch (err: any) {
     state.error = `No se pudo hablar con El Reproductor: ${err?.message || err}`
   }
@@ -390,6 +397,8 @@ async function refreshDownloads() {
 async function refreshAlbums() {
   try {
     state.albums = (await api.releases({ lite: true })).filter((r) => !r.followed && ['done', 'downloading', 'wanted'].includes(r.status))
+    fresh.albums = true
+    memo?.put('albums', state.albums)
   } catch (_) { /* the follows' error already shows */ }
 }
 /** The sidebar's entries: each leads to a page (`view`). */
@@ -431,7 +440,20 @@ const lists = computed<Entry[]>(() => [
 ])
 async function refreshPlaylists() {
   if (!server) return
-  try { state.playlists = await api.playlists() } catch (_) { /* the follows' error already shows */ }
+  try {
+    state.playlists = await api.playlists()
+    fresh.playlists = true
+    memo?.put('playlists', state.playlists)
+  } catch (_) { /* the follows' error already shows */ }
+}
+/** The library as it was last time, at once (the server's answer replaces it when it comes). */
+async function restoreLibrary() {
+  if (!memo) return
+  const [follows, playlists, albums] = await Promise.all([memo.get<typeof state.follows>('follows'), memo.get<typeof state.playlists>('playlists'),
+                                                          memo.get<typeof state.albums>('albums')])
+  if (follows && !fresh.follows) { state.follows = follows; state.loaded = true }
+  if (playlists && !fresh.playlists) state.playlists = playlists
+  if (albums && !fresh.albums) state.albums = albums
 }
 /** The library's groups fold; all folded at first, and each stays as you leave it. */
 const GROUPS_KEY = 'reproductor.groups'
@@ -516,6 +538,9 @@ async function createNamed(name: string) {
 async function connect() {
   if (!server) return
   state.error = ''
+  restoreLibrary()
+  // the library is asked at once, not after making sure the service can download (one round trip less to see it)
+  const asked = Promise.all([refreshFollows(), refreshPlaylists(), refreshDownloads(), refreshAlbums()])
   try {
     await api.ensureConnected()
     state.connected = true
@@ -527,10 +552,13 @@ async function connect() {
       startSaved(api)
     }
   } catch (err: any) {
-    state.error = `No se pudo conectar El Reproductor con ${where}: ${err?.message || err}`
+    // no network (the gym, the plane…): what was kept shows, and what is on this device plays
+    state.error = !err?.status && memo
+      ? `Sin conexión con ${where}: ves tu biblioteca como la dejaste y suena lo guardado en ${here}.`
+      : `No se pudo conectar El Reproductor con ${where}: ${err?.message || err}`
     return
   }
-  await Promise.all([refreshFollows(), refreshPlaylists(), refreshDownloads(), refreshAlbums(), refreshUnplaced()])
+  await Promise.all([asked, refreshUnplaced()])
 }
 
 // ---- deleting music: to the cloud's trash bin, then empty folders, then the service forgets it ----
@@ -598,7 +626,7 @@ async function pruneFolders(paths: string[]) {
 }
 
 const library = reactive({ artists: allArtists, albums, lists, folders: computed(() => allFolders.value), loaded })
-provide(STORE, { api, server, pocket, device, engine, offline, musicRoot, cloudName, where, here, cloud, files, openFetch: props.openFetch || null, mini: props.miniWindow || null, library, state, refreshFollows, refreshPlaylists, refreshDownloads, go, view, notify, sl, remove })
+provide(STORE, { api, server, pocket, device, engine, offline, memo, musicRoot, cloudName, where, here, cloud, files, openFetch: props.openFetch || null, mini: props.miniWindow || null, library, state, refreshFollows, refreshPlaylists, refreshDownloads, go, view, notify, sl, remove })
 
 // ---- folders of the music root (the music that is not by followed artist yet) ----
 const folders = ref<{ path: string; name: string }[]>([])

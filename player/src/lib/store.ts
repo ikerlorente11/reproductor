@@ -4,6 +4,7 @@ import type { Api, Downloads, Follow, PlaylistSummary, Release } from './api.ts'
 import type { DeviceLibrary } from './device.ts'
 import type { LocalEngine } from './engine.ts'
 import type { Offline } from './offline.ts'
+import type { Memo } from './memo.ts'
 import type { Song } from './library.ts'
 import type { Soundlift } from './soundlift.ts'
 import type { View } from './views.ts'
@@ -64,6 +65,8 @@ export interface Store {
   engine: LocalEngine | null
   /** songs of the cloud kept on the device (an app connected to a server) */
   offline: Offline | null
+  /** what the pages showed last time, kept on this device to show it at once (an app with a server; null: the web) */
+  memo: Memo | null
   musicRoot: string
   /** the cloud's name, as people know it (where deleted songs go, where soundlift delivers) */
   cloudName: string

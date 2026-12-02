@@ -865,10 +865,18 @@ button.rp-dev:hover { background: var(--rp-surface-2); }
 .rp-phone .rp-tracks li:hover { background: transparent; }
 .rp-phone .rp-tracks .rp-tinfo > .rp-ellipsis { font-size: 15.5px; cursor: pointer; }
 .rp-phone .rp-tracks .rp-hover, .rp-phone .rp-tracks .rp-tdate, .rp-phone .rp-tracks .rp-tdur { display: none; }
-.rp-phone .rp-tracks li.rp-open { grid-template-columns: 34px minmax(0, 1fr); }
-.rp-phone .rp-tracks li.rp-open .rp-tright { grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; padding-bottom: 6px; }
-.rp-phone .rp-tracks li.rp-open .rp-hover, .rp-phone .rp-tracks li.rp-open .rp-tdur { display: inline-flex; opacity: 1; }
+/* open, its actions on the song's own line (the title gives way), each centred in its circle; «⋯» stays where it was */
+.rp-phone .rp-tracks li.rp-open .rp-hover, .rp-phone .rp-tracks li.rp-open .rp-tright .rp-mini.rp-hover { display: inline-flex; opacity: 1; }
+.rp-phone .rp-tracks .rp-tright { gap: 6px; }
+.rp-phone .rp-tracks .rp-tright .rp-mini { width: 36px; height: 36px; align-items: center; justify-content: center; }
+.rp-phone .rp-tracks .rp-tright .rp-mini:not(.rp-hover) { display: inline-flex; }
+.rp-phone .rp-tracks .rp-tright .rp-mini .rp-i { width: 17px; height: 17px; }
+.rp-phone .rp-tracks .rp-tright .rp-mini.rp-tmore { border-color: transparent; }
 .rp-phone .rp-tracks li.rp-open .rp-tmore { color: var(--rp-accent-2); }
+/* a touch leaves the row «hovered» on Android: no hover colours on a phone (the «⋯» went dark on dark, as gone) */
+.rp-phone .rp-tracks .rp-mini:hover { background: transparent; color: inherit; border-color: var(--rp-line); }
+.rp-phone .rp-tracks .rp-mini.rp-tmore:hover { border-color: transparent; }
+.rp-phone .rp-tracks li.rp-open .rp-tmore:hover { color: var(--rp-accent-2); }
 /* «En este equipo» under the server's search: a section of the page, with its margins */
 .rp-main > .rp-section { padding: 0 24px 40px; display: grid; gap: 16px; }
 .rp-phone .rp-main > .rp-section { padding: 0 16px 28px; }
@@ -1297,3 +1305,11 @@ a.rp-info-artist:hover { background: var(--rp-surface-2); }
 .rp-phone .rp-search-rest .rp-search-top { padding-top: max(16px, calc(44vh - 140px)); }
 .rp-phone .rp-search-rest .rp-search-title { font-size: 34px; }
 .rp-search-title { transition: font-size .3s cubic-bezier(.2, .8, .2, 1); }
+/* a long list drawn a piece at a time (growing.ts): the mark after the last row */
+.rp-tracks li.rp-tracks-more { display: flex; justify-content: center; min-height: 46px; }
+/* a release's «Descargar» on a phone: only its icon, round (ReleaseView) */
+.rp-phone .rp-hero-actions .rp-btn.rp-primary.rp-hero-dl { width: 46px; height: 46px; padding: 0; border-radius: 50%; justify-content: center; }
+.rp-phone .rp-hero-dl-text { display: none; }
+/* nor the ▶ in place of the number on a row touched once (the sticky hover of a phone) */
+.rp-phone .rp-tracks li:not(.on):hover .rp-tplay .rp-tnum { display: inline; }
+.rp-phone .rp-tracks li:not(.on):hover .rp-tplay .rp-ticon, .rp-phone .rp-tracks li:not(.on):hover .rp-tplay:has(.rp-tcover) .rp-ticon { display: none; }

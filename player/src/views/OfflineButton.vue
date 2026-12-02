@@ -33,6 +33,16 @@ const done = computed(() => props.paths.filter((p) => offline?.has(p)).length)
 const kept = computed(() => !!props.listId && !!offline?.isKept(props.listId))
 const busy = computed(() => !!offline && props.paths.some((p) => offline.state.queued.has(p)))
 watch(() => props.paths.join('\n'), () => { offline?.check(props.paths).catch(() => {}) }, { immediate: true })
+/** Once it stops, what could not be kept is said (before, the button only went back to its count, as if stopped). */
+watch(busy, (now, before) => {
+  if (!before || now || !offline) return
+  const failed = props.paths.filter((p) => offline.state.failed[p])
+  if (!failed.length) return
+  const first = `«${songName(failed[0])}»: ${offline.state.failed[failed[0]]}`
+  notify(failed.length === 1 ? `No se pudo guardar ${first}.`
+    : `No se pudieron guardar ${failed.length} canciones en ${here} (${first}…). Las tienes en Descargas.`, true)
+})
+const songName = (path: string) => (path.split('/').pop() || path).replace(/\.[^.]+$/, '')
 
 async function save() {
   try {

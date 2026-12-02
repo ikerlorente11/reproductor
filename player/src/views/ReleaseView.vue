@@ -21,8 +21,10 @@
             <button :class="['rp-btn', 'rp-state', { on: saved }]" :title="saved ? 'Guardado en tu biblioteca. Pulsa para quitarlo' : 'Guardar en tu biblioteca, sin descargarlo'"
                     @click="toggleSave">{{ saved ? 'Guardado' : 'Guardar' }}</button>
             <!-- to the cloud (a cloud on it), not the copy on this device (OfflineButton's round arrow) -->
-            <button v-if="canDownload" class="rp-btn rp-primary" :disabled="busy" :title="missing === album.songs.length ? `Descargar el disco a ${where}` : `Descargar a ${where} las ${missing} canciones que faltan`" @click="download">
-              <span v-if="busy" class="rp-spin"></span><i v-else class="rp-i rp-i-cloud-down" aria-hidden="true"></i> Descargar{{ missing === album.songs.length ? '' : ` ${missing} que faltan` }}
+            <!-- on a phone only its icon (a round button): with its words the row did not fit and ▶ went to a line of its own -->
+            <button v-if="canDownload" class="rp-btn rp-primary rp-hero-dl" :disabled="busy" :title="missing === album.songs.length ? `Descargar el disco a ${where}` : `Descargar a ${where} las ${missing} canciones que faltan`"
+                    :aria-label="missing === album.songs.length ? `Descargar el disco a ${where}` : `Descargar a ${where} las ${missing} canciones que faltan`" @click="download">
+              <span v-if="busy" class="rp-spin"></span><i v-else class="rp-i rp-i-cloud-down" aria-hidden="true"></i><span class="rp-hero-dl-text"> Descargar{{ missing === album.songs.length ? '' : ` ${missing} que faltan` }}</span>
             </button>
             <OfflineButton :paths="songs.map((s) => s.path)" />
             <span v-if="badge" :class="['rp-badge', 'rp-badge-big', `rp-badge-${album.mine!.status}`]" :title="label.hint">{{ label.text }}</span>

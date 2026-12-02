@@ -18,9 +18,16 @@ export interface OfflineBackend {
   /** takes these out of the queue of copies (none: all of it); the one being copied finishes. An app older than this
    *  page does not know how: it is missing then */
   cancel?(paths: string[]): Promise<void>
-  /** `done` of `total` in the queue; `path`: the copy just made */
-  onProgress(fn: (p: { done: number; total: number; path?: string | null; error?: string | null }) => void): () => void
+  /** `done` of `total` in the queue; `path`: the copy just made; `failed`: the one that could not be made (`error`
+   *  says why; an app older than this page says only `error`) */
+  onProgress(fn: (p: Progress) => void): () => void
 }
+
+export interface Progress { done: number; total: number; path?: string | null; error?: string | null; failed?: string | null; reason?: string | null }
+
+/** how long the news of the copies wait to be shown together: one change of the page for many copies (a page held
+ *  back with the screen off gets hundreds at once when it comes back; one by one they froze it) */
+const BATCH_MS = 400
 
 const KEPT = 'reproductor.offline.kept'
 
@@ -34,18 +41,36 @@ export class Offline {
     queued: new Set<string>(),
     /** playlists kept downloaded (their ids) */
     kept: [] as number[],
-    error: ''
+    error: '',
+    /** the copies that could not be made the last time they were asked, and why (by path) */
+    failed: {} as Record<string, string>
   })
+  private news: Progress[] = []
+  private newsTimer: ReturnType<typeof setTimeout> | null = null
 
   constructor(backend: OfflineBackend) {
     this.backend = backend
     try { this.state.kept = JSON.parse(localStorage.getItem(KEPT) || '[]') } catch (_) {}
     backend.onProgress((p) => {
-      this.state.progress = { done: p.done, total: p.total }
-      if (p.path) { this.state.have.add(p.path); this.state.queued.delete(p.path) }
-      if (p.error) this.state.error = p.error
-      if (p.done >= p.total) this.state.queued.clear()
+      this.news.push(p)
+      if (!this.newsTimer) this.newsTimer = setTimeout(() => this.apply(), BATCH_MS)
     })
+  }
+
+  /** What the copies said since the last time, at once. */
+  private apply() {
+    this.newsTimer = null
+    const news = this.news
+    this.news = []
+    if (!news.length) return
+    for (const p of news) {
+      if (p.path) { this.state.have.add(p.path); this.state.queued.delete(p.path); delete this.state.failed[p.path] }
+      if (p.error) this.state.error = p.error
+      if (p.failed) { this.state.failed[p.failed] = p.reason || p.error || 'no se pudo guardar'; this.state.queued.delete(p.failed) }
+    }
+    const last = news[news.length - 1]
+    this.state.progress = { done: last.done, total: last.total }
+    if (last.done >= last.total) this.state.queued.clear()
   }
 
   /** Asks which of these songs are on the device (the pages call it with the songs they show). */
@@ -62,7 +87,7 @@ export class Offline {
     const missing = [...new Set(paths.filter((p): p is string => !!p && !this.state.have.has(p) && !this.state.queued.has(p)))]
     if (!missing.length) return 0
     this.state.error = ''
-    missing.forEach((p) => this.state.queued.add(p))
+    missing.forEach((p) => { this.state.queued.add(p); delete this.state.failed[p] })
     await this.backend.get(missing)
     return missing.length
   }

@@ -26,7 +26,8 @@
       <span v-if="!selecting" class="rp-tright">
         <span v-if="t.have === 'coming'" class="rp-badge rp-badge-wanted rp-badge-progress" :title="comingText(t)">
           <i v-if="comingPct(t) !== null" :style="{ width: comingPct(t) + '%' }"></i><span>{{ comingText(t) }}</span></span>
-        <button v-else-if="!t.have" class="rp-mini" :title="downloadTitle" :aria-label="downloadTitle" :disabled="busy.has(t.id)" @click="download(t)">
+        <!-- with the row's other actions (on a phone behind «⋯»): always shown, a touch downloaded it by mistake -->
+        <button v-else-if="!t.have" class="rp-mini rp-hover" :title="downloadTitle" :aria-label="downloadTitle" :disabled="busy.has(t.id)" @click="download(t)">
           <span v-if="busy.has(t.id)" class="rp-spin"></span><template v-else><i :class="['rp-i', cloud ? 'rp-i-cloud-down' : 'rp-i-download']" aria-hidden="true"></i></template>
         </button>
         <AddToPlaylist kind="song" :id="t.id" :songs="playableSongs([t], true)" small class="rp-hover" @added="!t.have && emit('changed')" />

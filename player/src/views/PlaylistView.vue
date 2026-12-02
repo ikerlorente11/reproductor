@@ -38,11 +38,13 @@
           <a href="#" @click.prevent="go({ v: 'search' })">Buscar</a> o desde sus páginas. Suena al momento, aunque no lo tengas descargado.</p>
       </div>
 
-      <section v-if="pl.entries.length || files" class="rp-section">
-        <h2 class="rp-h2">Qué incluye <small class="rp-muted">{{ pl.entries.length + files }}</small></h2>
-        <p v-if="files" class="rp-muted rp-small">{{ files }} {{ files === 1 ? 'canción' : 'canciones' }} de la antigua carpeta-lista (están abajo, en Canciones).</p>
+      <!-- what the list follows (albums and artists: what they bring changes); a song added on its own is one more song,
+           among the others below (it is taken out from its row) -->
+      <section v-if="followed.length" class="rp-section">
+        <h2 class="rp-h2">Discos y artistas <small class="rp-muted">{{ followed.length }}</small></h2>
+        <p class="rp-muted rp-small">Sus canciones están abajo, en Canciones. Lo que saque un artista puede entrar solo.</p>
         <ol class="rp-entries">
-          <li v-for="(e, i) in pl.entries" :key="e.id">
+          <li v-for="(e, i) in followed" :key="e.id">
             <img v-if="e.cover" :src="e.cover" alt="" :class="['rp-entry-pic', { 'rp-round': e.kind === 'artist' }]" loading="lazy" />
             <span v-else class="rp-entry-pic rp-cover-none"><i class="rp-i rp-i-album" aria-hidden="true"></i></span>
             <span class="rp-entry-text">
@@ -58,8 +60,8 @@
               Elegir discos<template v-if="e.skip_releases.length"> ({{ e.skip_releases.length }} fuera)</template>
             </button>
             <span class="rp-entry-actions">
-              <button class="rp-mini" title="Mover arriba" :disabled="i === 0" @click="move(i, -1)"><i class="rp-i rp-i-up" aria-hidden="true"></i></button>
-              <button class="rp-mini" title="Mover abajo" :disabled="i === pl.entries.length - 1" @click="move(i, 1)"><i class="rp-i rp-i-down" aria-hidden="true"></i></button>
+              <button class="rp-mini" title="Mover arriba (sus canciones van antes)" :disabled="i === 0" @click="move(e, followed[i - 1])"><i class="rp-i rp-i-up" aria-hidden="true"></i></button>
+              <button class="rp-mini" title="Mover abajo (sus canciones van después)" :disabled="i === followed.length - 1" @click="move(e, followed[i + 1])"><i class="rp-i rp-i-down" aria-hidden="true"></i></button>
               <button class="rp-mini" title="Quitar de la lista" @click="removeEntry(e)"><i class="rp-i rp-i-close" aria-hidden="true"></i></button>
             </span>
             <div v-if="choosing === e.id" class="rp-entry-releases">
@@ -90,7 +92,7 @@
         <p v-if="pl.songs.length > rows.length" class="rp-muted rp-small">
           {{ pl.songs.length - rows.length }} sin descargar no se pueden escuchar aquí (sí en la web, el escritorio o el móvil).</p>
         <ol class="rp-tracks">
-          <li v-for="(r, i) in rows" :key="r.song.key" :class="{ on: nowPlaying?.key === r.song.key }" @dblclick="play(songs, r.song)">
+          <li v-for="(r, i) in shownRows" :key="r.song.key" :class="{ on: nowPlaying?.key === r.song.key }" @dblclick="play(songs, r.song)">
             <button class="rp-tplay" @click="play(songs, r.song)"><span class="rp-tnum">{{ i + 1 }}</span><span class="rp-ticon"><i :class="['rp-i', nowPlaying?.key === r.song.key && player.playing ? 'rp-i-pause' : 'rp-i-play']" aria-hidden="true"></i></span></button>
             <span class="rp-tinfo"><span class="rp-ellipsis" @click="phone && play(songs, r.song)">{{ r.song.title }}</span>
               <small class="rp-muted rp-ellipsis"><PlaceMark :place="of(r.song)" />{{ r.song.artist }}<template v-if="r.song.album"> · {{ r.song.album }}</template></small></span>
@@ -100,6 +102,7 @@
               <button v-if="phone" class="rp-mini rp-tmore" aria-label="Más opciones" @click.stop="toggleRow"><i class="rp-i rp-i-more" aria-hidden="true"></i></button>
             </span>
           </li>
+          <li v-if="rows.length > shown" ref="end" class="rp-tracks-more rp-muted rp-small" aria-hidden="true"><span class="rp-spin"></span></li>
         </ol>
         <PlaceLegend :places="rows.map((r) => of(r.song))" />
       </section>
@@ -137,10 +140,11 @@ import type { Playlist, PlaylistEntry, PlaylistSong, Release } from '../lib/api'
 import { downloadState, fmtTime, isBusy, kindLabel, playlistSongs, fmtDate, type Song } from '../lib/library'
 import { nowPlaying, play, player } from '../lib/player'
 import { useStore } from '../lib/store'
+import { useGrowing } from '../lib/growing'
 
 const KIND = { song: 'Canción', release: 'Disco', artist: 'Artista', file: 'Archivo' }
 const props = defineProps<{ id: number }>()
-const { api, state, go, notify, refreshPlaylists, refreshDownloads, where, here, offline, files: songFiles } = useStore()
+const { api, state, go, notify, refreshPlaylists, refreshDownloads, where, here, offline, memo, files: songFiles } = useStore()
 const pl = ref<Playlist | null>(null)
 const { of, summary } = usePlaces()
 const error = ref('')
@@ -156,6 +160,9 @@ const rows = computed(() => {
   return (pl.value?.songs || []).flatMap((item) => playlistSongs([item], stream).map((song) => ({ item, song })))
 })
 const songs = computed<Song[]>(() => rows.value.map((r) => r.song))
+/** the rows drawn: the first ones, more as one scrolls (a list of a thousand songs opens at once) */
+const { shown, end } = useGrowing()
+const shownRows = computed(() => rows.value.slice(0, shown.value))
 /** the songs of the cloud (what «Guardar en este equipo» keeps) */
 const cloudPaths = computed(() => (pl.value?.songs || []).filter((s) => s.path && !s.stream).map((s) => s.path))
 /** songs not in the cloud yet (with «Descargar» on: what is still to come down) */
@@ -191,14 +198,20 @@ const files = computed(() => pl.value?.file_entries || 0)
 const covers = computed(() => [...new Set((pl.value?.entries || []).map((e) => e.cover).filter(Boolean) as string[])])
 const fmtLength = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : `${Math.round(s / 60)} min`)
 
+/** The list as it was last time shows at once (also without connection); the server's answer replaces it. */
+const memoKey = `playlist:${props.id}`
 async function load() {
+  if (!pl.value && memo) memo.get<Playlist>(memoKey).then((kept) => { if (kept && !pl.value) pl.value = kept })
   try {
     pl.value = await api.playlist(props.id)
     error.value = ''
   } catch (err: any) {
-    error.value = err?.status === 404 ? 'Esta lista ya no existe.' : `No se pudo cargar la lista: ${err?.message || err}`
+    if (err?.status === 404) { error.value = 'Esta lista ya no existe.'; memo?.drop(memoKey) }
+    // what was kept stays on screen (without connection, at the gym…)
+    else if (!pl.value) error.value = `No se pudo cargar la lista: ${err?.message || err}`
   }
 }
+watch(pl, (v) => { if (v && !error.value) memo?.put(memoKey, v) })
 async function act(fn: () => Promise<Playlist>, done?: string) {
   try {
     pl.value = await fn()
@@ -224,10 +237,15 @@ async function remove() {
     go({ v: 'home' })
   } catch (err: any) { notify(err?.message || String(err), true) }
 }
-function move(i: number, delta: number) {
-  const ids = pl.value!.entries.map((e) => e.id)
-  const [id] = ids.splice(i, 1)
-  ids.splice(i + delta, 0, id)
+/** the albums and artists of the list (a song added on its own is listed only among the songs) */
+const followed = computed(() => (pl.value?.entries || []).filter((e) => e.kind === 'release' || e.kind === 'artist'))
+/** An album or artist changes places with the one next to it (the songs and files in between stay where they are). */
+function move(e: PlaylistEntry, other: PlaylistEntry | undefined) {
+  if (!other) return
+  const ids = pl.value!.entries.map((x) => x.id)
+  const a = ids.indexOf(e.id), b = ids.indexOf(other.id)
+  if (a < 0 || b < 0) return
+  ;[ids[a], ids[b]] = [ids[b], ids[a]]
   act(() => api.reorder(props.id, ids))
 }
 const removeEntry = (e: PlaylistEntry) => act(() => api.removeFromPlaylist(props.id, e.id), `Quitado: ${e.title}.`)

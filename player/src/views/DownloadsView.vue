@@ -1,7 +1,7 @@
 <template>
   <section class="rp-page">
     <header class="rp-page-head"><h1 class="rp-h1">Descargas</h1></header>
-    <p v-if="!d.active.length && !d.failed.length && !d.recent.length && !copying" class="rp-muted">
+    <p v-if="!d.active.length && !d.failed.length && !d.recent.length && !copying && !failedCopies.length" class="rp-muted">
       Nada descargándose ahora mismo. Lo que descargues (un artista, un disco, una canción o una lista) aparecerá aquí con su progreso.
     </p>
 
@@ -20,6 +20,21 @@
           <button v-if="offline!.cancellable" class="rp-btn rp-small" title="Parar: lo ya guardado se queda" @click="stopCopies">Parar</button>
         </li>
       </ul>
+    </section>
+
+    <!-- the copies that could not be made, and why -->
+    <section v-if="failedCopies.length && !copying" class="rp-section">
+      <h2 class="rp-h2">No se pudieron guardar en {{ here }} <small class="rp-muted">{{ failedCopies.length }}</small></h2>
+      <ul class="rp-dl">
+        <li v-for="f in failedCopies" :key="f.path">
+          <span class="rp-entry-pic rp-cover-none"><i class="rp-i rp-i-music" aria-hidden="true"></i></span>
+          <span class="rp-dl-main">
+            <strong class="rp-ellipsis" :title="f.path">{{ f.name }}</strong>
+            <small class="rp-muted rp-ellipsis" :title="f.why">{{ f.why }}</small>
+          </span>
+        </li>
+      </ul>
+      <p><button class="rp-btn rp-small" @click="retryCopies">Reintentar</button></p>
     </section>
 
     <section v-if="d.active.length" class="rp-section">
@@ -85,6 +100,11 @@ import { useStore } from '../lib/store'
 const { api, state, go, notify, refreshDownloads, where, here, offline } = useStore()
 /** copies of the cloud's songs on their way to this device */
 const copying = computed(() => !!offline && offline.state.progress.total > offline.state.progress.done)
+const failedCopies = computed(() => Object.entries(offline?.state.failed || {})
+  .map(([path, why]) => ({ path, why, name: (path.split('/').pop() || path).replace(/\.[^.]+$/, '') })))
+async function retryCopies() {
+  try { await offline!.download(failedCopies.value.map((f) => f.path)) } catch (err: any) { notify(err?.message || String(err), true) }
+}
 /** Stops every copy on its way (what is saved stays); the lists kept here are kept no more (else they would start
  *  again by themselves). */
 async function stopCopies() {
