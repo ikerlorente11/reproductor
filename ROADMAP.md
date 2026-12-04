@@ -147,3 +147,69 @@ En orden: cada bloque se apoya en los anteriores; dentro de cada uno, de lo más
 - [x] **Volumen y pantalla grande**: el resumen tiene su barra de volumen (también ↑/↓), que se recuerda; en una
   pantalla ancha (escritorio, web) cada tarjeta se reparte en dos mitades, el texto a un lado y lo que enseña al otro.
 - [ ] **Botón de «Me gusta»** en el reproductor: el diario lo apunta, pero hoy solo se puede quitar desde su lista.
+
+## 6. Karaoke (escritorio)
+
+Un modo de juego aparte: participantes, buscador y cola, y en pantalla solo la letra, las notas y el feedback. De
+momento solo en el escritorio y con el micro del PC; la lógica en `player/src/karaoke/` (para llevarlo al móvil sin
+rehacerla) y lo de plataforma en la app de escritorio. Se instala en cualquier PC, con o sin GPU: todo tiene que
+funcionar en uno modesto, solo que más despacio.
+
+- **Modos de juego**: *solo* (uno canta), *duelo* (dos cantan la misma canción entera y gana el que más puntos saca),
+  *dueto* (la canción repartida por partes). Cualquiera, con o sin puntuación (*modo diversión*). Cada canción, con la
+  instrumental o con la voz original (a un volumen que se elige; también puntúa, con el
+  aviso de que la nota puede salir distinta: el micro oye también la voz original).
+- **Una actuación tiene partes** (`Part`: participante, micro, las líneas que le tocan) y cada micro es un
+  `MicInput { deviceId, channel }`: el duelo son dos partes con todas las líneas, el dueto dos con líneas repartidas.
+  Mientras haya un solo micro, el duelo y el dueto van por turnos (el segundo justo después del primero); con dos, a
+  la vez (pendiente de tener micros).
+- **La voz del que canta no se oye nunca** por los altavoces: el micro solo se escucha para puntuar.
+
+### Fase 0: prueba técnica (punto de decisión)
+- [ ] Elegir el modelo de separación (calidad frente a tiempo en un PC sin GPU) y el extractor de tono de la voz
+  (RMVPE/CREPE) con `onnxruntime` (DirectML si hay GPU, CPU si no). Medirlo en un PC modesto y en uno con GPU. El
+  peso del paquete (~150–250 MB) vale si separa bien.
+- [ ] Calidad de la melodía sacada en ~10 canciones variadas (pop, rock con guitarras, rap, coros, dúos).
+- [ ] Detector de tono del micro (YIN/MPM en un `AudioWorklet`) en WebView2: precisión y retraso real.
+
+### Fase 1: paquete karaoke y cola de procesado
+- [ ] **Paquete aparte** (releases `karaoke-v*`, como el motor): se descarga al entrar al karaoke la primera vez y va
+  en su propio proceso. Por canción deja en `<app data>/karaoke/<clave>/` la instrumental y la voz (`opus`), la
+  melodía (`melodia.json`: tono cada 10 ms y notas segmentadas) y `meta.json` (versión del modelo: si cambia, se
+  rehace).
+- [ ] **Cola de procesado** que sigue a la de canto: pendiente → descargando (catálogo con soundlift, nube) →
+  separando (%) → analizando → lista / error. Siempre la primera que toca cantar; al reordenar la cola, se reordena
+  también. Tiempo estimado por canción, medido en ese PC.
+- [ ] **Caché** con límite: 5 GB (unas 500 canciones, ~10 MB cada una entre instrumental y voz), y nunca más del
+  10 % del espacio libre del disco. Al llenarse se borra lo que hace más tiempo que no se canta; vaciarla en Ajustes.
+
+### Fase 2: Mesa (preparar la fiesta)
+- [ ] Entrada al modo karaoke. **Participantes** guardados en este PC con su historial (nombre, color, avatar), para
+  que cada uno siga con su usuario la próxima vez.
+- [ ] **Buscador**: tus canciones, la nube y el catálogo (se descarga al añadirla). Las que no tienen letra salen, con
+  el aviso de que no la tienen (se canta con las notas).
+- [ ] **Cola**: en el orden en que se añaden, reordenable en cualquier momento (también mientras alguien canta); cada
+  entrada con su modo, participante(s), instrumental/voz y su estado de procesado.
+- [ ] **Histórico**: cada actuación, acabada o cancelada (al salir a mitad), con su nota si la tiene. Cualquiera se
+  puede volver a cantar, por el mismo participante o por otro: vuelve a la cola, ya procesada.
+
+### Fase 3: Escenario (la tele)
+- [ ] **Una o dos pantallas**: con una sola, el Escenario ocupa la tele y la cola se abre encima sin cortar la canción;
+  con dos, el Escenario en la tele y la Mesa en el monitor del PC (estado compartido por eventos de Tauri).
+- [ ] «Siguiente: X canta Y» con cuenta atrás; la letra grande sincronizada, las barras de notas que avanzan y la
+  línea de tu voz encima. Sin barra de reproductor ni controles: solo el volumen y salir (la actuación va al histórico como cancelada).
+
+### Fase 4: puntuación y juego
+- [ ] Puntuación de miles (máximo 10 000), sin niveles de dificultad: tono (sin tener en cuenta la octava), ritmo y
+  constancia, por nota y por línea. Pura y con pruebas (`player/test/`).
+- [ ] Feedback en vivo tipo arcade («¡Perfecto!», combos, multiplicador); resultados con nota, estrellas, desglose y
+  un comentario; marcador de la sesión; en el duelo, los dos lado a lado y el ganador.
+- [ ] Historial de cada participante y récords por canción.
+
+### Fase 5: pulido
+- [ ] Calibración del retraso (la tele por HDMI suma 50–150 ms) y alineación automática de la voz con la referencia.
+- [ ] Corregir solo el desfase del LRC con la voz separada; resaltado palabra a palabra.
+
+### Pendiente
+- [ ] Duelo y dueto a la vez con dos micros (la lógica ya preparada en las fases 2 y 4).
+- [ ] Añadir canciones desde el móvil; el karaoke en Android.
