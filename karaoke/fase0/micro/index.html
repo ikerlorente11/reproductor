@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Karaoke · prueba del micro</title>
+<style>
+  body { margin: 0; background: #0d0f14; color: #e8e8ee; font: 15px system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 16px; background: #161a22; }
+  select, button, input { font: inherit; }
+  button { background: #3b6cf6; color: white; border: 0; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+  button.sec { background: #2a3040; }
+  label { display: flex; gap: 6px; align-items: center; }
+  canvas { display: block; width: 100%; height: 520px; }
+  #datos { display: flex; gap: 28px; padding: 10px 16px; font-variant-numeric: tabular-nums; }
+  #datos b { display: block; font-size: 28px; }
+  #log { padding: 0 16px 16px; color: #9aa3b5; white-space: pre-wrap; font: 13px ui-monospace, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <select id="cancion"></select>
+  <select id="melodia"></select>
+  <label><input type="checkbox" id="simular"> Cantante perfecto (la voz separada en vez del micro)</label>
+  <label><input type="checkbox" id="aec"> Cancelación de eco</label>
+  <label>Instrumental <input type="range" id="volInst" min="0" max="1" step="0.05" value="0.8"></label>
+  <label>Voz original <input type="range" id="volVoz" min="0" max="1" step="0.05" value="0"></label>
+  <label>Retraso (ms) <input type="number" id="retraso" value="" placeholder="auto" style="width:70px"></label>
+  <button id="medir" class="sec">Medir retraso</button>
+  <button id="play">Cantar</button>
+  <button id="parar" class="sec">Parar</button>
+</header>
+<canvas id="lienzo" width="1600" height="520"></canvas>
+<div id="datos">
+  <div>Afinación<b id="afin">–</b></div>
+  <div>Notas cantadas<b id="cober">–</b></div>
+  <div>Puntos<b id="puntos">–</b></div>
+  <div>Tu nota<b id="nota">–</b></div>
+  <div>Retraso usado<b id="lat">–</b></div>
+  <div>Retraso según tu voz<b id="latVoz">–</b></div>
+</div>
+<div id="log"></div>
+<script type="module">
+const $ = (id) => document.getElementById(id)
+const log = (s) => { $('log').textContent = s + '\n' + $('log').textContent }
+const NOMBRES = ['do', 'do#', 're', 're#', 'mi', 'fa', 'fa#', 'sol', 'sol#', 'la', 'la#', 'si']
+const midi = (f) => 69 + 12 * Math.log2(f / 440)
+const HOP = 0.01
+/** the window YIN looks at ends at the time it reports: its centre is 32 ms before */
+const WIN_CENTRE = 0.032
+
+let lista = []
+let ctx, worklet, micStream, srcInst, srcVoz, gInst, gVoz, t0 = 0, playing = false
+let ref = null // { f0: midi|NaN per 10 ms, notas: [{a, b, n}] }
+let voz = [] // the singer: { t (song s), m (midi|NaN), rms }
+let latencia = 0 // the round trip (output + input) in s, measured or estimated
+let onsets = []
+
+lista = await (await fetch('/lista.json')).json()
+for (const [i, c] of lista.entries()) $('cancion').add(new Option(`${c.cancion} · ${c.separacion}`, i))
+const fillMelodias = () => {
+  $('melodia').innerHTML = ''
+  for (const m of lista[$('cancion').value]?.melodias || []) $('melodia').add(new Option(m, m))
+  if ([...$('melodia').options].some((o) => o.value === 'swift')) $('melodia').value = 'swift'
+}
+$('cancion').onchange = fillMelodias
+fillMelodias()
+
+/** The reference: midi per 10 ms (gaps of one frame closed) and the notes as bars (a held semitone, ≥ 90 ms). */
+function referencia(f0) {
+  const m = f0.map((f) => (f > 0 ? midi(f) : NaN))
+  const notas = []
+  let a = -1, n = 0
+  const cierra = (i) => { if (a >= 0 && i - a >= 9) notas.push({ a: a * HOP, b: i * HOP, n }); a = -1 }
+  for (let i = 0; i < m.length; i++) {
+    // the median of 7 frames: vibrato and slides do not split a note
+    const w = m.slice(Math.max(0, i - 3), i + 4).filter((v) => !isNaN(v)).sort((x, y) => x - y)
+    const q = w.length >= 4 ? Math.round(w[w.length >> 1]) : NaN
+    if (isNaN(q)) { cierra(i); continue }
+    if (a >= 0 && q === n) continue
+    cierra(i)
+    a = i; n = q
+  }
+  cierra(m.length)
+  return { f0: m, notas }
+}
+
+async function contexto() {
+  if (ctx) return
+  ctx = new AudioContext({ latencyHint: 'interactive' })
+  await ctx.audioWorklet.addModule('./yin.js')
+  worklet = new AudioWorkletNode(ctx, 'yin')
+  worklet.port.onmessage = ({ data }) => {
+    if (data.onset !== undefined) { onsets.push(data.onset); return }
+    if (!playing) return
+    const lat = $('simular').checked ? 0 : latencia
+    const t = data.t - t0 - WIN_CENTRE - lat
+    const vale = data.f0 > 0 && data.rms > 0.01
+    voz.push({ t, m: vale ? midi(data.f0) : NaN, rms: data.rms })
+  }
+  // the worklet must be pulled to run: into a silent gain
+  const mudo = ctx.createGain(); mudo.gain.value = 0
+  worklet.connect(mudo).connect(ctx.destination)
+}
+
+async function micro() {
+  micStream?.getTracks().forEach((t) => t.stop())
+  const aec = $('aec').checked
+  micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: aec, noiseSuppression: false, autoGainControl: false } })
+  const s = micStream.getAudioTracks()[0].getSettings()
+  const entrada = s.latency || 0
+  latencia = ctx.outputLatency + ctx.baseLatency + entrada
+  log(`micro: ${micStream.getAudioTracks()[0].label} · ${s.sampleRate || '?'} Hz · retraso de entrada ${(entrada * 1000).toFixed(0)} ms · salida ${(ctx.outputLatency * 1000).toFixed(0)} + ${(ctx.baseLatency * 1000).toFixed(0)} ms`)
+  return ctx.createMediaStreamSource(micStream)
+}
+
+const buffer = async (url) => ctx.decodeAudioData(await (await fetch(url)).arrayBuffer())
+
+$('play').onclick = async () => {
+  await contexto()
+  parar()
+  const c = lista[$('cancion').value]
+  const base = '/' + encodeURI(c.ruta) + '/'
+  const [inst, vozBuf, mel] = await Promise.all([buffer(base + 'instrumental.opus'), buffer(base + 'voz.opus'),
+    (await fetch(base + $('melodia').value + '.json')).json()])
+  ref = referencia(mel.f0)
+  voz = []
+  srcInst = ctx.createBufferSource(); srcInst.buffer = inst
+  srcVoz = ctx.createBufferSource(); srcVoz.buffer = vozBuf
+  gInst = ctx.createGain(); gInst.gain.value = +$('volInst').value
+  gVoz = ctx.createGain(); gVoz.gain.value = +$('volVoz').value
+  srcInst.connect(gInst).connect(ctx.destination)
+  srcVoz.connect(gVoz).connect(ctx.destination)
+  if ($('simular').checked) srcVoz.connect(worklet)
+  else (await micro()).connect(worklet)
+  const manual = $('retraso').value
+  if (manual !== '') latencia = +manual / 1000
+  $('lat').textContent = $('simular').checked ? '0 ms' : `${Math.round(latencia * 1000)} ms`
+  t0 = ctx.currentTime + 0.3
+  srcInst.start(t0); srcVoz.start(t0)
+  playing = true
+  srcInst.onended = () => { playing = false; final() }
+}
+$('volInst').oninput = () => gInst && (gInst.gain.value = +$('volInst').value)
+$('volVoz').oninput = () => gVoz && (gVoz.gain.value = +$('volVoz').value)
+
+function parar() {
+  playing = false
+  for (const s of [srcInst, srcVoz]) try { s?.stop() } catch (_) {}
+  micStream?.getTracks().forEach((t) => t.stop())
+  micStream = null
+}
+$('parar').onclick = () => { parar(); final() }
+
+/** The latency test: clicks through the speakers, heard by the microphone; the round trip, to the sample. */
+$('medir').onclick = async () => {
+  await contexto()
+  parar()
+  const fuente = await micro()
+  fuente.connect(worklet)
+  onsets = []
+  const golpes = []
+  const ini = ctx.currentTime + 0.5
+  for (let k = 0; k < 8; k++) {
+    const t = ini + k * 0.6
+    const o = ctx.createOscillator(), g = ctx.createGain()
+    o.frequency.value = 1500
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.9, t + 0.002); g.gain.exponentialRampToValueAtTime(0.001, t + 0.05)
+    o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.06)
+    golpes.push(t)
+  }
+  await new Promise((r) => setTimeout(r, 0.6 * 8 * 1000 + 1200))
+  fuente.disconnect()
+  micStream.getTracks().forEach((t) => t.stop()); micStream = null
+  const medidas = golpes.map((g) => onsets.find((o) => o > g && o < g + 0.5)).map((o, k) => (o ? o - golpes[k] : null)).filter((x) => x !== null)
+  if (medidas.length < 4) { log(`retraso: el micro oyó ${medidas.length} de 8 clics; sube el volumen y prueba otra vez`); return }
+  medidas.sort((a, b) => a - b)
+  latencia = medidas[medidas.length >> 1]
+  $('retraso').value = Math.round(latencia * 1000)
+  log(`retraso medido (altavoz → micro, ida y vuelta): ${medidas.map((x) => Math.round(x * 1000)).join(', ')} ms → ${Math.round(latencia * 1000)} ms`)
+}
+
+/** How each sung frame compares: the singer's note brought to the reference's octave, the difference in cents. */
+function difCents(m, r) {
+  let d = (m - r) * 100
+  d = ((d % 1200) + 1800) % 1200 - 600
+  return d
+}
+
+function puntuar(desplaz = 0) {
+  // every reference frame with voice: did the singer sing it, and in tune?
+  const porT = new Map()
+  for (const v of voz) porT.set(Math.round((v.t + desplaz) / HOP), v)
+  let conVoz = 0, cantadas = 0, afinadas = 0, cerca = 0
+  const hasta = voz.length ? Math.round((voz[voz.length - 1].t + desplaz) / HOP) : 0
+  for (let i = 0; i < Math.min(hasta, ref.f0.length); i++) {
+    const r = ref.f0[i]
+    if (isNaN(r)) continue
+    conVoz++
+    const v = porT.get(i)
+    if (!v || isNaN(v.m)) continue
+    cantadas++
+    const d = Math.abs(difCents(v.m, r))
+    if (d <= 50) afinadas++
+    else if (d <= 100) cerca++
+  }
+  return { conVoz, cantadas, afinadas, cerca }
+}
+
+/** The lag that best matches the singer to the reference (±400 ms): what latency the voice itself says. */
+function mejorDesfase() {
+  let mejor = { d: 0, a: -1 }
+  for (let d = -0.4; d <= 0.4001; d += 0.01) {
+    const p = puntuar(-d)
+    if (p.afinadas > mejor.a) mejor = { d, a: p.afinadas }
+  }
+  return mejor.d
+}
+
+function marcador() {
+  if (!ref || !voz.length) return
+  const p = puntuar()
+  const afin = p.cantadas ? (p.afinadas + 0.5 * p.cerca) / p.cantadas : 0
+  const cober = p.conVoz ? p.cantadas / p.conVoz : 0
+  $('afin').textContent = `${Math.round(afin * 100)} %`
+  $('cober').textContent = `${Math.round(cober * 100)} %`
+  $('puntos').textContent = Math.round(10000 * (0.75 * afin * Math.min(1, cober / 0.85) + 0.25 * Math.min(1, cober / 0.85)))
+}
+
+function final() {
+  if (!ref || voz.length < 100) return
+  marcador()
+  const d = mejorDesfase()
+  $('latVoz').textContent = `${d >= 0 ? '+' : ''}${Math.round(d * 1000)} ms`
+  const p0 = puntuar(), p1 = puntuar(-d)
+  log(`fin: afinadas ${p0.afinadas}/${p0.cantadas} con el retraso usado; ${p1.afinadas}/${p1.cantadas} corrigiendo ${Math.round(d * 1000)} ms más`)
+}
+
+const lienzo = $('lienzo'), g2 = lienzo.getContext('2d')
+let ultimoMarcador = 0
+function dibujar(now) {
+  requestAnimationFrame(dibujar)
+  const W = lienzo.width, H = lienzo.height
+  g2.fillStyle = '#0d0f14'; g2.fillRect(0, 0, W, H)
+  if (!ref || !ctx) return
+  const t = playing ? ctx.currentTime - t0 - ctx.outputLatency : (voz.at(-1)?.t || 0)
+  const antes = 3, despues = 5
+  const x = (s) => ((s - t + antes) / (antes + despues)) * W
+  const vis = ref.notas.filter((n) => n.b > t - antes && n.a < t + despues)
+  const ns = (vis.length ? vis : ref.notas).map((n) => n.n)
+  const lo = Math.min(...ns) - 4, hi = Math.max(...ns) + 4
+  const y = (m) => H - ((m - lo) / (hi - lo)) * H
+  // the semitones, the do's marked
+  for (let m = Math.ceil(lo); m <= hi; m++) {
+    g2.fillStyle = m % 12 === 0 ? '#262c3a' : '#161a22'
+    g2.fillRect(0, y(m) - 0.5, W, 1)
+  }
+  const alto = Math.max(6, H / (hi - lo) * 0.8)
+  for (const n of vis) {
+    g2.fillStyle = n.a <= t && n.b >= t ? '#ffd24a' : '#5f6b85'
+    g2.beginPath(); g2.roundRect(x(n.a), y(n.n) - alto / 2, x(n.b) - x(n.a), alto, alto / 2); g2.fill()
+  }
+  // the singer: each frame at the reference's octave, green in tune, amber close, red off
+  for (const v of voz) {
+    if (v.t < t - antes || isNaN(v.m)) continue
+    const i = Math.round(v.t / HOP)
+    const r = ref.f0[i]
+    const base = !isNaN(r) ? r : (vis[0]?.n ?? (lo + hi) / 2)
+    const d = difCents(v.m, base)
+    const m = base + d / 100
+    g2.fillStyle = isNaN(r) ? '#6b7280' : Math.abs(d) <= 50 ? '#34d399' : Math.abs(d) <= 100 ? '#fbbf24' : '#f87171'
+    g2.fillRect(x(v.t) - 2, y(m) - 2, 4, 4)
+  }
+  g2.fillStyle = '#ffffff55'; g2.fillRect(x(t), 0, 2, H)
+  const ult = voz.at(-1)
+  if (ult) $('nota').textContent = isNaN(ult.m) ? '–' : `${NOMBRES[((Math.round(ult.m) % 12) + 12) % 12]}${Math.floor(Math.round(ult.m) / 12) - 1}`
+  if (now - ultimoMarcador > 500) { ultimoMarcador = now; marcador() }
+}
+requestAnimationFrame(dibujar)
+</script>
+</body>
+</html>

@@ -166,11 +166,15 @@ funcionar en uno modesto, solo que más despacio.
 - **La voz del que canta no se oye nunca** por los altavoces: el micro solo se escucha para puntuar.
 
 ### Fase 0: prueba técnica (punto de decisión)
-- [ ] Elegir el modelo de separación (calidad frente a tiempo en un PC sin GPU) y el extractor de tono de la voz
+
+Resultados en `karaoke/fase0/LEEME.md`.
+- [x] Elegir el modelo de separación (calidad frente a tiempo en un PC sin GPU) y el extractor de tono de la voz
   (RMVPE/CREPE) con `onnxruntime` (DirectML si hay GPU, CPU si no). Medirlo en un PC modesto y en uno con GPU. El
-  peso del paquete (~150–250 MB) vale si separa bien.
-- [ ] Calidad de la melodía sacada en ~10 canciones variadas (pop, rock con guitarras, rap, coros, dúos).
-- [ ] Detector de tono del micro (YIN/MPM en un `AudioWorklet`) en WebView2: precisión y retraso real.
+  peso del paquete (~150–250 MB) vale si separa bien. → `UVR-MDX-NET-Voc_FT` con nuestro MDX (numpy + onnxruntime),
+  sin denoise: 0,2× la duración con GPU, 0,9× sin ella. Melodía con SwiftF0 (135 KB, 2–3 s por canción). ~190 MB.
+- [x] Calidad de la melodía sacada en ~10 canciones variadas (pop, rock con guitarras, rap, coros, dúos).
+- [ ] Detector de tono del micro (YIN/MPM en un `AudioWorklet`) en WebView2: precisión y retraso real. Con la voz
+  separada en lugar del micro, 97 % de afinación; falta cantar de verdad y medir el retraso altavoz → micro.
 
 ### Fase 1: paquete karaoke y cola de procesado
 - [ ] **Paquete aparte** (releases `karaoke-v*`, como el motor): se descarga al entrar al karaoke la primera vez y va

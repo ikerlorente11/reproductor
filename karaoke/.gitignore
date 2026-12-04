@@ -1,0 +1,5 @@
+# the test's environment, models and results stay out of git
+.venv/
+modelos/
+salida/
+canciones.txt
