@@ -181,7 +181,7 @@ Resultados en `karaoke/fase0/LEEME.md`.
   en su propio proceso. Por canción deja en `<app data>/karaoke/<clave>/` la instrumental y la voz (`opus`), la
   melodía (`melodia.json`: tono cada 10 ms y notas segmentadas) y `meta.json` (versión del modelo: si cambia, se
   rehace). → `karaoke/paquete/` (`karaoke.exe procesar`: PyAV, numpy, onnxruntime-directml, SwiftF0; ~130 MB).
-  Falta publicar la release `karaoke-v0.1.0`.
+  Publicado como `karaoke-v0.1.0`.
 - [x] **Cola de procesado** que sigue a la de canto: pendiente → descargando (catálogo con soundlift, nube) →
   separando (%) → analizando → lista / error. Siempre la primera que toca cantar; al reordenar la cola, se reordena
   también. Tiempo estimado por canción, medido en ese PC. → `karaoke.rs` en el escritorio (la canción se trae de
