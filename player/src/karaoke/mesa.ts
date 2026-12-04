@@ -1,0 +1,300 @@
+/**
+ * The karaoke's table: who takes part, the queue of songs to sing (each with its singers and how it is sung) and what
+ * was sung (the history, kept to sing it again). Kept on this computer. The queue's songs go, in its order, to the
+ * heavy work (procesado.ts), so each one is ready by its turn.
+ */
+import { inject, reactive, watch, type InjectionKey } from 'vue'
+import type { Song } from '../lib/library.ts'
+import type { KaraokeProcesado, Pedido } from './procesado.ts'
+
+/** solo: one sings; duelo: two sing the whole song, each a round, and the best wins; dueto: the song shared out */
+export type Modo = 'solo' | 'duelo' | 'dueto'
+/** what lyrics a song has: synced line by line, only the text, none (unknown until asked) */
+export type Letra = 'sincronizada' | 'texto' | 'no'
+
+export interface Participante {
+  id: string
+  nombre: string
+  color: string
+  alta: number
+}
+
+/** A song as the karaoke keeps it: enough to play it again another day. */
+export type CancionMesa = Pick<Song, 'key' | 'path' | 'title' | 'artist' | 'album' | 'cover' | 'duration'>
+  & Partial<Pick<Song, 'device' | 'stream' | 'trackId' | 'artistId' | 'albumId' | 'releaseId'>>
+
+/** How a song is sung. */
+export interface Forma {
+  modo: Modo
+  /** who sings it (ids of participants): one solo, two in a duel or a duet */
+  cantantes: string[]
+  /** the original voice under the singer (not only the instrumental): the score may differ */
+  voz: boolean
+  /** for fun: no score */
+  diversion: boolean
+}
+
+/** A song of the queue. */
+export interface Turno extends Forma {
+  id: string
+  cancion: CancionMesa
+  letra?: Letra
+  alta: number
+}
+
+/** A song sung (or left halfway: cancelled). */
+export interface Actuacion extends Forma {
+  id: string
+  cancion: CancionMesa
+  fecha: number
+  estado: 'terminada' | 'cancelada'
+  /** each singer's score (0–10 000); null for fun or cancelled */
+  puntos: Record<string, number> | null
+}
+
+/** Where the table is kept (localStorage by default). */
+export interface Almacen {
+  get(): string | null
+  set(value: string): void
+}
+
+const CLAVE = 'reproductor.karaoke.mesa'
+const localAlmacen: Almacen = {
+  get: () => { try { return localStorage.getItem(CLAVE) } catch (_) { return null } },
+  set: (v) => { try { localStorage.setItem(CLAVE, v) } catch (_) {} }
+}
+
+/** Each participant's colour, the first one free (then again from the start). */
+export const COLORES = ['#ff4f8b', '#3fa9ff', '#ffb020', '#22c38e', '#a66bff', '#ff6b3d', '#00c2d1', '#e0d230']
+/** The most each one scores. */
+export const MAXIMO = 10000
+/** How many singers each way takes. */
+export const CANTANTES: Record<Modo, number> = { solo: 1, duelo: 2, dueto: 2 }
+const HISTORICO_MAX = 2000
+
+/** What lyrics they are (none, only the text, or line by line). */
+export function letraDe(l: { synced?: unknown[] | null; plain?: string | null } | null): Letra {
+  return l?.synced?.length ? 'sincronizada' : l?.plain ? 'texto' : 'no'
+}
+
+const nuevoId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`
+const plano = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+
+/** The song without what the karaoke does not need (nor can keep: the player's `listen`, a song's genre…). */
+export function cancionMesa(s: Song): CancionMesa {
+  const c: CancionMesa = { key: s.key, path: s.path, title: s.title, artist: s.artist, album: s.album, cover: s.cover, duration: s.duration }
+  if (s.device) c.device = s.device
+  if (s.stream) c.stream = s.stream
+  for (const k of ['trackId', 'artistId', 'albumId', 'releaseId'] as const) if (s[k] != null) (c as any)[k] = s[k]
+  return c
+}
+
+/** The songs to process, in the queue's order, each once. */
+export function pendientes(cola: Turno[]): CancionMesa[] {
+  const vistas = new Set<string>()
+  return cola.map((t) => t.cancion).filter((c) => !vistas.has(c.key) && !!vistas.add(c.key))
+}
+
+/** The singers a way of singing is left with: as many as it takes, known, and not twice. */
+export function ajustarCantantes(modo: Modo, cantantes: string[], conocidos: Set<string>): string[] {
+  return [...new Set(cantantes)].filter((id) => conocidos.has(id)).slice(0, CANTANTES[modo])
+}
+
+/** The table's best: per participant, how many songs sung, their best score and their average. */
+export function marcas(historico: Actuacion[]): Record<string, { cantadas: number; mejor: number; media: number }> {
+  const out: Record<string, { cantadas: number; mejor: number; media: number; suma: number; puntuadas: number }> = {}
+  for (const a of historico) {
+    if (a.estado !== 'terminada') continue
+    for (const id of a.cantantes) {
+      const m = out[id] ||= { cantadas: 0, mejor: 0, media: 0, suma: 0, puntuadas: 0 }
+      m.cantadas++
+      const p = a.puntos?.[id]
+      if (p != null) { m.mejor = Math.max(m.mejor, p); m.suma += p; m.puntuadas++ }
+    }
+  }
+  const res: Record<string, { cantadas: number; mejor: number; media: number }> = {}
+  for (const [id, m] of Object.entries(out)) res[id] = { cantadas: m.cantadas, mejor: m.mejor, media: m.puntuadas ? Math.round(m.suma / m.puntuadas) : 0 }
+  return res
+}
+
+export class Mesa {
+  readonly state = reactive({
+    participantes: [] as Participante[],
+    cola: [] as Turno[],
+    historico: [] as Actuacion[]
+  })
+  readonly procesado: KaraokeProcesado | null
+  private readonly url: (c: CancionMesa) => Promise<string>
+  private readonly letra: ((c: CancionMesa) => Promise<Letra>) | null
+  private readonly almacen: Almacen
+  private readonly urls = new Map<string, string>()
+
+  /**
+   * `procesado`: the heavy work (none: the table alone, as in the tests); `url`: where a song plays from (the app's
+   * Files.play); `letra`: what lyrics a song has (each song of the queue is asked once, to say so).
+   */
+  constructor(procesado: KaraokeProcesado | null, o: { url: (c: CancionMesa) => Promise<string>; letra?: (c: CancionMesa) => Promise<Letra>; almacen?: Almacen }) {
+    this.procesado = procesado
+    this.url = o.url
+    this.letra = o.letra || null
+    const almacen = this.almacen = o.almacen || localAlmacen
+    try {
+      const kept = JSON.parse(almacen.get() || 'null')
+      if (kept) {
+        this.state.participantes = Array.isArray(kept.participantes) ? kept.participantes : []
+        this.state.cola = Array.isArray(kept.cola) ? kept.cola : []
+        this.state.historico = Array.isArray(kept.historico) ? kept.historico : []
+      }
+    } catch (_) {}
+    watch(() => this.state, () => this.guardar(), { deep: true })
+    this.mirarLetras()
+    if (procesado) {
+      // the queue's songs, to the heavy work at each change (and once the pack is installed)
+      watch(() => [pendientes(this.state.cola).map((c) => c.key).join('\n'), !!procesado.state.status?.installed], () => this.enviar())
+      procesado.refresh().then(() => this.enviar()).catch(() => {})
+    }
+  }
+
+  private guardar() {
+    this.almacen.set(JSON.stringify({ participantes: this.state.participantes, cola: this.state.cola, historico: this.state.historico }))
+  }
+
+  private enviando: Promise<void> = Promise.resolve()
+  /** The queue's songs, in order, to the heavy work (one call at a time, the last one wins). */
+  private enviar(): Promise<void> {
+    const p = this.procesado
+    if (!p?.state.status?.installed) return Promise.resolve()
+    this.enviando = this.enviando.then(async () => {
+      const pedidos: Pedido[] = []
+      for (const c of pendientes(this.state.cola)) {
+        let url = this.urls.get(c.key)
+        if (!url) {
+          try { url = await this.url(c) } catch (_) { continue }
+          this.urls.set(c.key, url)
+        }
+        pedidos.push({ clave: c.key, url, titulo: [c.artist, c.title].filter(Boolean).join(' - ') })
+      }
+      await p.setCola(pedidos).catch(() => {})
+    })
+    return this.enviando
+  }
+
+  private preguntadas = new Set<string>()
+  /** Whether the queue's songs have lyrics (it can be sung all the same: the queue says so). */
+  private async mirarLetras() {
+    if (!this.letra) return
+    for (const t of this.state.cola) {
+      if (t.letra || this.preguntadas.has(t.id)) continue
+      this.preguntadas.add(t.id)
+      try { this.ponerLetra(t.id, await this.letra(t.cancion)) } catch (_) { this.preguntadas.delete(t.id) }
+    }
+  }
+
+  // ---- participants ----
+  participante(id: string): Participante | undefined { return this.state.participantes.find((p) => p.id === id) }
+  nombre(id: string): string { return this.participante(id)?.nombre || 'Alguien que ya no está' }
+  color(id: string): string { return this.participante(id)?.color || '#888' }
+
+  /** A new participant (a name already taken, ignoring case and accents, is that one). */
+  crear(nombre: string): Participante {
+    const n = nombre.trim().slice(0, 40)
+    if (!n) throw new Error('Hace falta un nombre')
+    const ya = this.state.participantes.find((p) => plano(p.nombre) === plano(n))
+    if (ya) return ya
+    const usados = new Set(this.state.participantes.map((p) => p.color))
+    const color = COLORES.find((c) => !usados.has(c)) || COLORES[this.state.participantes.length % COLORES.length]
+    const p: Participante = { id: nuevoId(), nombre: n, color, alta: Date.now() }
+    this.state.participantes.push(p)
+    return this.state.participantes[this.state.participantes.length - 1]
+  }
+  renombrar(id: string, nombre: string): boolean {
+    const n = nombre.trim().slice(0, 40)
+    const p = this.participante(id)
+    if (!p || !n || this.state.participantes.some((o) => o.id !== id && plano(o.nombre) === plano(n))) return false
+    p.nombre = n
+    return true
+  }
+  cambiarColor(id: string, color: string) { const p = this.participante(id); if (p) p.color = color }
+  /** Someone in the queue is not removed (take them out of it first); what they sang stays in the history. */
+  enCola(id: string): boolean { return this.state.cola.some((t) => t.cantantes.includes(id)) }
+  borrar(id: string): boolean {
+    if (this.enCola(id)) return false
+    this.state.participantes = this.state.participantes.filter((p) => p.id !== id)
+    return true
+  }
+
+  // ---- the queue ----
+  private conocidos() { return new Set(this.state.participantes.map((p) => p.id)) }
+  /** A song to the end of the queue (the order is the one they come in). */
+  anadir(song: Song | CancionMesa, forma: Forma): Turno {
+    const t: Turno = { id: nuevoId(), cancion: cancionMesa(song as Song), ...forma, cantantes: ajustarCantantes(forma.modo, forma.cantantes, this.conocidos()), alta: Date.now() }
+    this.state.cola.push(t)
+    this.mirarLetras()
+    return this.state.cola[this.state.cola.length - 1]
+  }
+  turno(id: string): Turno | undefined { return this.state.cola.find((t) => t.id === id) }
+  quitar(id: string) { this.state.cola = this.state.cola.filter((t) => t.id !== id) }
+  /** A song of the queue to place `a` (0: the first). */
+  mover(id: string, a: number) {
+    const i = this.state.cola.findIndex((t) => t.id === id)
+    if (i < 0) return
+    const [t] = this.state.cola.splice(i, 1)
+    this.state.cola.splice(Math.max(0, Math.min(this.state.cola.length, a)), 0, t)
+  }
+  /** How it is sung, changed (the singers fit the way). */
+  cambiar(id: string, cambio: Partial<Forma>) {
+    const t = this.turno(id)
+    if (!t) return
+    Object.assign(t, cambio)
+    t.cantantes = ajustarCantantes(t.modo, t.cantantes, this.conocidos())
+  }
+  /** Whether it can be sung: as many singers as it takes. */
+  completo(t: Forma): boolean { return t.cantantes.length === CANTANTES[t.modo] }
+  ponerLetra(id: string, letra: Letra) { const t = this.turno(id); if (t) t.letra = letra }
+
+  // ---- the history ----
+  /** A song of the queue sung (or left halfway): out of the queue, into the history. */
+  registrar(turnoId: string, estado: Actuacion['estado'], puntos: Record<string, number> | null): Actuacion | null {
+    const t = this.turno(turnoId)
+    if (!t) return null
+    this.quitar(turnoId)
+    const a: Actuacion = { id: nuevoId(), cancion: t.cancion, modo: t.modo, cantantes: t.cantantes, voz: t.voz, diversion: t.diversion,
+                           fecha: Date.now(), estado, puntos: estado === 'terminada' && !t.diversion ? puntos : null }
+    this.state.historico.unshift(a)
+    if (this.state.historico.length > HISTORICO_MAX) this.state.historico.length = HISTORICO_MAX
+    return this.state.historico[0]
+  }
+  /** Something of the history to the queue again, by the same singers or others. */
+  repetir(id: string, cantantes?: string[]): Turno | null {
+    const a = this.state.historico.find((x) => x.id === id)
+    if (!a) return null
+    return this.anadir(a.cancion, { modo: a.modo, cantantes: cantantes || a.cantantes, voz: a.voz, diversion: a.diversion })
+  }
+  olvidar(id: string) { this.state.historico = this.state.historico.filter((a) => a.id !== id) }
+  marcas() { return marcas(this.state.historico) }
+}
+
+/** The table, for the karaoke's pages (the Shell provides it when the app does the karaoke). */
+export const MESA: InjectionKey<Mesa> = Symbol('karaoke-mesa')
+export function useMesa(): Mesa {
+  const m = inject(MESA)
+  if (!m) throw new Error('Sin mesa de karaoke')
+  return m
+}
+
+const FORMA = 'reproductor.karaoke.forma'
+/** How the last song was added: the next one is offered so. */
+export function ultimaForma(): Forma {
+  try {
+    const f = JSON.parse(localStorage.getItem(FORMA) || 'null')
+    if (f && CANTANTES[f.modo as Modo]) return { modo: f.modo, cantantes: Array.isArray(f.cantantes) ? f.cantantes : [], voz: !!f.voz, diversion: !!f.diversion }
+  } catch (_) {}
+  return { modo: 'solo', cantantes: [], voz: false, diversion: false }
+}
+export function recordarForma(f: Forma) {
+  try { localStorage.setItem(FORMA, JSON.stringify(f)) } catch (_) {}
+}
+
+const miles = new Intl.NumberFormat('es-ES', { useGrouping: 'always' } as unknown as Intl.NumberFormatOptions)
+/** A score as a scoreboard writes it: 7.420 (Spanish leaves four figures ungrouped otherwise). */
+export const fmtPuntos = (n: number) => miles.format(n)

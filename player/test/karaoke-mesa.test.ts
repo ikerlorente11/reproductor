@@ -1,0 +1,82 @@
+// node --experimental-strip-types test/karaoke-mesa.test.ts
+import assert from 'node:assert/strict'
+import { nextTick } from 'vue'
+import { Mesa, ajustarCantantes, letraDe, marcas, pendientes, type Almacen } from '../src/karaoke/mesa.ts'
+import type { Song } from '../src/lib/library.ts'
+
+let guardado: string | null = null
+const almacen: Almacen = { get: () => guardado, set: (v) => { guardado = v } }
+const cancion = (key: string, extra: Partial<Song> = {}): Song =>
+  ({ key, path: `/Música/${key}.opus`, title: key, artist: 'A', album: 'B', cover: null, duration: 200, ...extra })
+
+const m = new Mesa(null, { url: async (c) => c.key, letra: async (c) => (c.key === 'dos' ? 'no' : 'sincronizada'), almacen })
+
+// participants: a name taken (case and accents aside) is that one; each a colour of their own
+const ana = m.crear('Ana')
+const luis = m.crear('Luis')
+assert.equal(m.crear('  ána ').id, ana.id)
+assert.notEqual(ana.color, luis.color)
+assert.throws(() => m.crear('   '))
+assert.equal(m.renombrar(luis.id, 'ANA'), false)
+assert.equal(m.renombrar(luis.id, 'Luisa'), true)
+
+// the queue: in the order they come; each way takes its singers (not twice, not unknown ones)
+const t1 = m.anadir(cancion('uno', { listen: cancion('otra'), genre: 'Pop' }), { modo: 'solo', cantantes: [ana.id, luis.id], voz: false, diversion: false })
+assert.deepEqual(t1.cantantes, [ana.id])
+assert.equal('listen' in t1.cancion || 'genre' in t1.cancion, false)
+const t2 = m.anadir(cancion('dos'), { modo: 'duelo', cantantes: [ana.id, ana.id, 'nadie', luis.id], voz: true, diversion: false })
+assert.deepEqual(t2.cantantes, [ana.id, luis.id])
+const t3 = m.anadir(cancion('uno'), { modo: 'dueto', cantantes: [luis.id], voz: false, diversion: true })
+assert.equal(m.completo(t3), false)
+assert.deepEqual(m.state.cola.map((t) => t.id), [t1.id, t2.id, t3.id])
+// each one's lyrics, asked as it comes
+await new Promise((r) => setTimeout(r, 0))
+assert.deepEqual(m.state.cola.map((t) => t.letra), ['sincronizada', 'no', 'sincronizada'])
+// the songs to process: in order, each once
+assert.deepEqual(pendientes(m.state.cola).map((c) => c.key), ['uno', 'dos'])
+// the order, changed at any time
+m.mover(t3.id, 0)
+assert.deepEqual(m.state.cola.map((t) => t.id), [t3.id, t1.id, t2.id])
+m.mover(t3.id, 99)
+assert.deepEqual(m.state.cola.map((t) => t.id), [t1.id, t2.id, t3.id])
+// a duel made solo keeps its first singer
+m.cambiar(t2.id, { modo: 'solo' })
+assert.deepEqual(m.turno(t2.id)!.cantantes, [ana.id])
+m.cambiar(t2.id, { modo: 'duelo', cantantes: [ana.id, luis.id] })
+
+// someone in the queue is not removed
+assert.equal(m.borrar(luis.id), false)
+
+// sung: out of the queue, into the history (for fun or cancelled: no score)
+const a1 = m.registrar(t2.id, 'terminada', { [ana.id]: 8200, [luis.id]: 7600 })!
+assert.equal(m.state.cola.some((t) => t.id === t2.id), false)
+assert.deepEqual(a1.puntos, { [ana.id]: 8200, [luis.id]: 7600 })
+const a2 = m.registrar(t3.id, 'terminada', { [luis.id]: 9000 })!
+assert.equal(a2.puntos, null)
+const a3 = m.registrar(t1.id, 'cancelada', { [ana.id]: 3000 })!
+assert.equal(a3.puntos, null)
+assert.deepEqual(m.state.historico.map((a) => a.id), [a3.id, a2.id, a1.id])
+// the best of each: the finished ones count; cancelled ones do not
+assert.deepEqual(marcas(m.state.historico)[ana.id], { cantadas: 1, mejor: 8200, media: 8200 })
+assert.deepEqual(marcas(m.state.historico)[luis.id], { cantadas: 2, mejor: 7600, media: 7600 })
+// sung again, by others
+const r = m.repetir(a3.id, [luis.id])!
+assert.deepEqual(r.cantantes, [luis.id])
+assert.equal(r.cancion.key, 'uno')
+m.quitar(r.id)
+// out of the queue now: removed; their history stays
+assert.equal(m.borrar(luis.id), true)
+assert.equal(m.nombre(luis.id), 'Alguien que ya no está')
+assert.equal(m.state.historico.length, 3)
+
+// kept: a new table finds it as it was
+await nextTick()
+const otra = new Mesa(null, { url: async (c) => c.key, almacen })
+assert.equal(otra.state.participantes.length, 1)
+assert.equal(otra.state.historico.length, 3)
+
+assert.deepEqual(ajustarCantantes('dueto', ['a', 'b', 'c'], new Set(['a', 'c'])), ['a', 'c'])
+assert.equal(letraDe({ synced: [{}], plain: 'x' }), 'sincronizada')
+assert.equal(letraDe({ synced: null, plain: 'x' }), 'texto')
+assert.equal(letraDe(null), 'no')
+console.log('karaoke-mesa: ok')

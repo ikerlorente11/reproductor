@@ -12,6 +12,10 @@
         <a href="#" :class="{ on: view.v === 'home' }" @click.prevent="go({ v: 'home' })"><span class="rp-ni"><i class="rp-i rp-i-home" aria-hidden="true"></i></span> Inicio</a>
         <a href="#" :class="{ on: view.v === 'search' }" @click.prevent="view.v !== 'search' && go(searchView())"><span class="rp-ni"><i class="rp-i rp-i-search" aria-hidden="true"></i></span> Buscar</a>
         <a v-if="hasYears" href="#" :class="{ on: view.v === 'years' || view.v === 'year' }" @click.prevent="go({ v: 'years' })"><span class="rp-ni"><i class="rp-i rp-i-music" aria-hidden="true"></i></span> Tus bandas sonoras</a>
+        <a v-if="mesa && !phone" href="#" :class="{ on: view.v === 'karaoke' }" @click.prevent="go({ v: 'karaoke' })">
+          <span class="rp-ni"><i class="rp-i rp-i-mic" aria-hidden="true"></i></span> Karaoke
+          <span v-if="mesa.state.cola.length" class="rp-count" :title="`${mesa.state.cola.length} en la cola del karaoke`">{{ mesa.state.cola.length }}</span>
+        </a>
         <a v-if="engine && !server" href="#" :class="{ on: view.v === 'get' }" @click.prevent="go({ v: 'get' })"><span class="rp-ni"><i class="rp-i rp-i-download" aria-hidden="true"></i></span> Descargar música</a>
         <template v-if="server">
           <a href="#" :class="{ on: view.v === 'downloads' }" @click.prevent="go({ v: 'downloads' })">
@@ -185,6 +189,7 @@
       <template v-else-if="view.v === 'llist'"><MyListView :key="view.id" kind="list" :id="view.id" /></template>
       <DeviceDownloadView v-else-if="engine && view.v === 'get'" />
       <YearsView v-else-if="view.v === 'years'" />
+      <KaraokeView v-else-if="mesa && view.v === 'karaoke'" :tab="view.tab" />
       <slot v-else-if="view.v === 'settings'" name="settings" />
       <LibraryPage v-else-if="view.v === 'library'" :show="view.show" :artists="allArtists" :albums="albums" :lists="lists" :folders="allFolders" :loaded="loaded"
                    :pinned="pinned" :create="createNamed" />
@@ -286,6 +291,10 @@ import DevicesPanel from './DevicesPanel.vue'
 import SongInfoPanel from './SongInfoPanel.vue'
 import MiniPlayer from './MiniPlayer.vue'
 import DeviceDownloadView from './DeviceDownloadView.vue'
+import KaraokeView from '../karaoke/KaraokeView.vue'
+import { MESA, Mesa, letraDe } from '../karaoke/mesa'
+import { lyricsOf } from '../lib/lyrics'
+import type { KaraokeProcesado } from '../karaoke/procesado'
 
 /**
  * El Reproductor: the artists you follow and their music, always up to date in your cloud.
@@ -331,6 +340,8 @@ const props = defineProps<{
   /** shown as the mini player (the desktop's window made a small card), and how the app does it with its window */
   mini?: boolean
   miniWindow?: MiniWindow
+  /** an app that does the karaoke (the desktop's): its heavy work, which the karaoke's queue feeds */
+  karaoke?: KaraokeProcesado | null
 }>()
 
 const server = !!props.api
@@ -638,6 +649,12 @@ async function pruneFolders(paths: string[]) {
 }
 
 const library = reactive({ artists: allArtists, albums, lists, folders: computed(() => allFolders.value), loaded })
+// the karaoke: its table (who sings, the queue, what was sung), kept on this device; its queue, prepared by the app
+const mesa = props.karaoke ? new Mesa(props.karaoke, {
+  url: async (c) => (await files.play(c as Song)).url,
+  letra: async (c) => letraDe(await lyricsOf(c as Song, { api: server && !pocket ? api : null, device }))
+}) : null
+if (mesa) provide(MESA, mesa)
 provide(STORE, { api, server, pocket, device, engine, offline, memo, musicRoot, cloudName, where, here, cloud, files, openFetch: props.openFetch || null, mini: props.miniWindow || null, library, state, refreshFollows, refreshPlaylists, refreshDownloads, go, view, notify, sl, remove })
 
 // ---- folders of the music root (the music that is not by followed artist yet) ----

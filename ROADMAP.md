@@ -191,14 +191,19 @@ Resultados en `karaoke/fase0/LEEME.md`.
   (Ajustes › Karaoke, con el límite a elegir entre 2, 5, 10 y 20 GB).
 
 ### Fase 2: Mesa (preparar la fiesta)
-- [ ] Entrada al modo karaoke. **Participantes** guardados en este PC con su historial (nombre, color, avatar), para
-  que cada uno siga con su usuario la próxima vez.
-- [ ] **Buscador**: tus canciones, la nube y el catálogo (se descarga al añadirla). Las que no tienen letra salen, con
-  el aviso de que no la tienen (se canta con las notas).
-- [ ] **Cola**: en el orden en que se añaden, reordenable en cualquier momento (también mientras alguien canta); cada
-  entrada con su modo, participante(s), instrumental/voz y su estado de procesado.
-- [ ] **Histórico**: cada actuación, acabada o cancelada (al salir a mitad), con su nota si la tiene. Cualquiera se
-  puede volver a cantar, por el mismo participante o por otro: vuelve a la cola, ya procesada.
+- [x] Entrada al modo karaoke: «Karaoke» en la barra lateral (escritorio). **Participantes** guardados en este PC con su
+  historial (nombre y color; el avatar es su inicial en su color), con sus cantadas, su récord y su media.
+- [x] **Buscador**: tus canciones (las del PC y las descargadas) y el catálogo, que no hace falta descargar: suena (y
+  se prepara) desde YouTube Music por `y/`. Las que no tienen letra salen en la cola con el aviso «Sin letra»; las de
+  letra sin sincronizar, con el suyo.
+- [x] **Cola**: en el orden en que se añaden, reordenable en cualquier momento (arrastrando o con las flechas); cada
+  entrada con su modo (solo, duelo, dueto), participante(s), instrumental o voz original (avisando de que la
+  puntuación puede salir distinta), modo diversión y su estado de procesado (lista, preparándose con su %, o cuánto
+  falta, contando primero la que ya se está preparando).
+- [x] **Histórico**: cada actuación, acabada o cancelada, con la nota de cada uno (en un duelo, la copa al que gana),
+  filtrable por participante. Cualquiera se puede volver a cantar, por el mismo o por otro: vuelve a la cola, ya
+  procesada si sigue en la caché. Lo llena el Escenario (fase 3).
+- Sin probar aún: añadir una canción del catálogo de verdad (hace falta el motor arrancado) y una sin letra.
 
 ### Fase 3: Escenario (la tele)
 - [ ] **Una o dos pantallas**: con una sola, el Escenario ocupa la tele y la cola se abre encima sin cortar la canción;

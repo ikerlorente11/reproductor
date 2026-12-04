@@ -2,7 +2,8 @@
  * Lyrics without the server: a `.lrc` next to a song of the device, or LRCLIB (lrclib.net, public, the same
  * source the server asks after Deezer). A hand-made shift is kept on this device, per song.
  */
-import type { Lyrics } from './api.ts'
+import type { Api, Lyrics } from './api.ts'
+import type { DeviceLibrary } from './device.ts'
 import type { Song } from './library.ts'
 
 const OFFSETS = 'reproductor.lyrics.offsets'
@@ -67,4 +68,12 @@ function fromLrclib(hit: any, key: string, offset: number): Lyrics {
   const synced = hit.syncedLyrics ? parseLrc(hit.syncedLyrics).synced : null
   return { found: !!(synced || hit.plainLyrics || hit.instrumental), source: 'LRCLIB', instrumental: !!hit.instrumental, synced,
            plain: hit.plainLyrics || null, key, offset }
+}
+
+/** Where a song's lyrics come from: a song of the device may bring its own .lrc; else the server (which asks Deezer and
+ *  LRCLIB), when there is one with lyrics (not pocket.ts's); else LRCLIB. */
+export async function lyricsOf(song: Song, from: { api?: Api | null; device?: DeviceLibrary | null }): Promise<Lyrics> {
+  const lrc = song.device && from.device?.backend.lyrics ? await from.device.backend.lyrics(song.device).catch(() => null) : null
+  if (lrc || !from.api || from.api.pocket) return localLyrics(song, lrc)
+  return from.api.lyrics(song.artist, song.title, song.album, song.duration, song.trackId)
 }

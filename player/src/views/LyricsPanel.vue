@@ -58,7 +58,7 @@ import type { Lyrics } from '../lib/api'
 import { fmtTime } from '../lib/library'
 import { nowPlaying as song, player, seekTo } from '../lib/player'
 import { useStore } from '../lib/store'
-import { localLyrics, saveLocalOffset } from '../lib/lyrics'
+import { lyricsOf, saveLocalOffset } from '../lib/lyrics'
 import { logEvent } from '../lib/diary'
 
 const emit = defineEmits<{ close: [] }>()
@@ -82,10 +82,7 @@ async function load() {
   const mine = ++seq
   loading.value = true
   try {
-    // a song of this device may bring its own .lrc; else the server (which asks Deezer and LRCLIB), else LRCLIB
-    const lrc = s.device && device?.backend.lyrics ? await device.backend.lyrics(s.device).catch(() => null) : null
-    const got = lrc || !server ? await localLyrics({ ...s, duration: s.duration || player.duration }, lrc)
-      : await api.lyrics(s.artist, s.title, s.album, s.duration || player.duration, s.trackId)
+    const got = await lyricsOf({ ...s, duration: s.duration || player.duration }, { api: server ? api : null, device })
     if (mine === seq) lyrics.value = got
     // a song whose lyrics one reads (its year's summary: the one sung most)
     if (mine === seq && got) logEvent('lyrics', { song: s })

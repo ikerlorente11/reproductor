@@ -1,0 +1,92 @@
+<template>
+  <div class="rp-page rk">
+    <header class="rk-hero">
+      <span class="rk-hero-mark" aria-hidden="true"><i class="rp-i rp-i-mic"></i></span>
+      <span class="rk-hero-text">
+        <h1 class="rk-hero-title">Karaoke</h1>
+        <span class="rk-hero-sub">{{ resumen }}</span>
+      </span>
+    </header>
+
+    <section v-if="procesado && !instalado" class="rk-paquete">
+      <template v-if="procesado.state.installing">
+        <p><span class="rp-spin"></span> Instalando el paquete karaoke… {{ progreso }}</p>
+        <span class="rp-dl-bar"><i :style="{ width: `${porcentaje}%` }"></i></span>
+      </template>
+      <template v-else>
+        <p>
+          <strong>Falta el paquete karaoke.</strong> Es lo que quita la voz a cada canción y mide su melodía, en este equipo y por
+          adelantado, mientras se canta la anterior. Se descarga una vez<template v-if="procesado.state.latest"> ({{ mb(procesado.state.latest.size) }})</template>.
+        </p>
+        <p v-if="procesado.state.error" class="rp-small rk-mal">{{ procesado.state.error }}</p>
+        <div class="rp-chips">
+          <button class="rp-btn rp-primary" @click="instalar">Instalar el paquete karaoke</button>
+          <button class="rp-btn" @click="go({ v: 'settings', section: 'karaoke' })">Ajustes del karaoke</button>
+        </div>
+      </template>
+    </section>
+
+    <nav class="rk-tabs" aria-label="Partes del karaoke">
+      <button v-for="t in TABS" :key="t.key" :class="['rk-tab', { on: tab === t.key }]" :aria-current="tab === t.key ? 'page' : undefined" @click="abrir(t.key)">
+        <i :class="['rp-i', t.icon]" aria-hidden="true"></i> {{ t.nombre }}
+        <span v-if="cuenta(t.key)" class="rk-tab-n">{{ cuenta(t.key) }}</span>
+      </button>
+    </nav>
+
+    <ColaKaraoke v-if="tab === 'cola'" />
+    <ParticipantesKaraoke v-else-if="tab === 'participantes'" />
+    <HistoricoKaraoke v-else :quien="quien" />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, onMounted } from 'vue'
+import { useStore } from '../lib/store'
+import { useMesa } from './mesa'
+import ColaKaraoke from './ColaKaraoke.vue'
+import ParticipantesKaraoke from './ParticipantesKaraoke.vue'
+import HistoricoKaraoke from './HistoricoKaraoke.vue'
+import './karaoke.css'
+
+const props = defineProps<{ tab?: string }>()
+const { go } = useStore()
+const mesa = useMesa()
+const procesado = mesa.procesado
+
+const TABS = [
+  { key: 'cola', nombre: 'Cola', icon: 'rp-i-queue' },
+  { key: 'participantes', nombre: 'Participantes', icon: 'rp-i-group' },
+  { key: 'historico', nombre: 'Histórico', icon: 'rp-i-history' }
+] as const
+type Tab = typeof TABS[number]['key']
+/** the part open; the history may come for one participant (historico:<id>) */
+const tab = computed<Tab>(() => {
+  const t = (props.tab || '').split(':')[0]
+  return (TABS.some((x) => x.key === t) ? t : 'cola') as Tab
+})
+const quien = computed(() => (props.tab?.startsWith('historico:') ? props.tab.slice(10) : ''))
+function abrir(t: Tab) { go({ v: 'karaoke', ...(t === 'cola' ? {} : { tab: t }) }, true) }
+function cuenta(t: Tab): number {
+  return t === 'cola' ? mesa.state.cola.length : t === 'participantes' ? mesa.state.participantes.length : 0
+}
+
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
+const resumen = computed(() => {
+  const listas = procesado ? mesa.state.cola.filter((t) => procesado.trabajo(t.cancion.key)?.estado === 'lista').length : 0
+  const cola = mesa.state.cola.length
+  if (!cola) return mesa.state.participantes.length ? `${plural(mesa.state.participantes.length, 'participante', 'participantes')} · la cola, vacía` : 'Crea a quien canta y llena la cola'
+  return `${plural(cola, 'canción', 'canciones')} en la cola${instalado.value ? ` · ${plural(listas, 'lista', 'listas')} para cantar` : ''}`
+})
+
+// ---- the karaoke pack ----
+const instalado = computed(() => !!procesado?.state.status?.installed)
+const mb = (b: number) => `${Math.round(b / 1e6)} MB`
+const porcentaje = computed(() => { const p = procesado?.state.progress; return p?.total ? Math.round((p.done / p.total) * 100) : 0 })
+const progreso = computed(() => { const p = procesado?.state.progress; return p?.total ? `${mb(p.done)} de ${mb(p.total)}` : '' })
+async function instalar() { await procesado?.install() }
+onMounted(async () => {
+  if (!procesado) return
+  try { await procesado.refresh() } catch (_) {}
+  if (!procesado.state.status?.installed && !procesado.state.latest) procesado.findLatest()
+})
+</script>

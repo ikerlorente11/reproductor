@@ -29,6 +29,8 @@ export type View =
   // «Tu banda sonora»: a year's story (`demo`: a year made up, to see it whole), and every year's
   | { v: 'year'; year: number; demo?: boolean }
   | { v: 'years' }
+  // the karaoke's table (desktop): its queue, who sings, what was sung
+  | { v: 'karaoke'; tab?: string }
 
 const BARE = ['downloads', 'soundlift', 'spotify', 'songs', 'albums', 'artists', 'likes', 'recent', 'settings', 'get', 'years'] as const
 
@@ -44,6 +46,7 @@ export function viewFromQuery(query: Record<string, unknown>): View {
   if (v === 'llist' && query.id) return { v, id: String(query.id) }
   if (v === 'library') return query.show ? { v, show: String(query.show) } : { v }
   if (v === 'year' && Number(query.y) > 2000) return query.demo ? { v, year: Number(query.y), demo: true } : { v, year: Number(query.y) }
+  if (v === 'karaoke') return query.tab ? { v, tab: String(query.tab) } : { v }
   if (v === 'settings') return query.s ? { v, section: String(query.s) } : { v }
   if ((BARE as readonly string[]).includes(v)) return { v } as View
   return { v: 'home' }
@@ -55,6 +58,7 @@ export function queryFromView(view: View): Record<string, string> {
   if (view.v === 'lalbum') return { v: view.v, key: view.key }
   if (view.v === 'lartist') return { v: view.v, name: view.name }
   if (view.v === 'library') return { v: 'library', ...(view.show ? { show: view.show } : {}) }
+  if (view.v === 'karaoke') return { v: 'karaoke', ...(view.tab ? { tab: view.tab } : {}) }
   if (view.v === 'settings') return { v: 'settings', ...(view.section ? { s: view.section } : {}) }
   if (view.v === 'year') return { v: 'year', y: String(view.year), ...(view.demo ? { demo: '1' } : {}) }
   if ('id' in view) return { v: view.v, id: String(view.id) }

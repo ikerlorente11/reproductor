@@ -17,6 +17,10 @@ assert.equal(e.a, 0)
 assert.equal(e.b, 10) // 100 s × 0.2 × half left
 assert.equal(e.c, null)
 assert.equal(e.d, 30) // after b: 10 + 100 × 0.2
+// the one being processed goes first, wherever it is: the ones waiting before it in the queue wait for it
+const f = esperas([{ clave: 'x', duracion: 100 }, { clave: 'y', duracion: 200 }], { y: t('y', 'separando', 0.5) }, 0.2)
+assert.equal(f.y, 20)
+assert.equal(f.x, 40) // after y: 20 + 100 × 0.2
 // nothing measured yet: as long as the songs themselves
 assert.equal(esperas([{ clave: 'x', duracion: 180 }], {}, null).x, 180)
 

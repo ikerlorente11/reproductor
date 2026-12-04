@@ -81,21 +81,26 @@ export function avance(t: Pick<Trabajo, 'estado' | 'progreso'>): number {
 }
 
 /**
- * How long until each song of the queue is ready (seconds; 0 ready, null failed): the one being processed, what is
- * left of it; each one waiting, what the ones before it take, plus its own. `velocidad` is this computer's (seconds of
- * processing per second of song), `duracion` each song's length (seconds).
+ * How long until each song of the queue is ready (seconds; 0 ready, null failed). The one being processed is finished
+ * first wherever it is in the queue (moving songs does not stop it): what is left of it; then each one waiting, in the
+ * queue's order, what the ones before it take plus its own. `velocidad` is this computer's (seconds of processing per
+ * second of song), `duracion` each song's length (seconds).
  */
 export function esperas(cola: { clave: string; duracion: number }[], trabajos: Record<string, Trabajo | undefined>,
   velocidad: number | null): Record<string, number | null> {
   const v = velocidad ?? 1 // nothing measured yet: as long as the song (a computer without a GPU)
   const out: Record<string, number | null> = {}
+  const resto = (c: { duracion: number }, t?: Trabajo) => c.duracion * v * (1 - (t ? avance(t) : 0))
   let antes = 0
   for (const c of cola) {
     const t = trabajos[c.clave]
-    if (t?.estado === 'lista') { out[c.clave] = 0; continue }
-    if (t?.estado === 'error') { out[c.clave] = null; continue }
-    const propia = c.duracion * v * (1 - (t ? avance(t) : 0))
-    antes += propia
+    if (t?.estado === 'lista') out[c.clave] = 0
+    else if (t?.estado === 'error') out[c.clave] = null
+    else if (t && t.estado !== 'pendiente') { antes += resto(c, t); out[c.clave] = Math.round(antes) }
+  }
+  for (const c of cola) {
+    if (c.clave in out) continue
+    antes += resto(c, trabajos[c.clave])
     out[c.clave] = Math.round(antes)
   }
   return out

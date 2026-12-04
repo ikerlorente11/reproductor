@@ -358,6 +358,12 @@ a.rp-strip:hover { filter: brightness(.97); }
 .rp-i-select { --rp-i: url('/icons/checkbox-multiple-line.svg'); }
 .rp-i-follow { --rp-i: url('/icons/user-follow-line.svg'); }
 .rp-i-unfollow { --rp-i: url('/icons/user-unfollow-line.svg'); }
+.rp-i-mic { --rp-i: url('/icons/mic-line.svg'); }
+.rp-i-group { --rp-i: url('/icons/group-line.svg'); }
+.rp-i-history { --rp-i: url('/icons/history-line.svg'); }
+.rp-i-trophy { --rp-i: url('/icons/trophy-line.svg'); }
+.rp-i-sword { --rp-i: url('/icons/sword-line.svg'); }
+.rp-i-drag { --rp-i: url('/icons/draggable.svg'); }
 .rp-i-refresh { --rp-i: url('/icons/refresh-line.svg'); }
 .rp-i-up { --rp-i: url('/icons/arrow-up-s-line.svg'); }
 .rp-i-down { --rp-i: url('/icons/arrow-down-s-line.svg'); }
