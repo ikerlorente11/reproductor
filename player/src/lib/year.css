@@ -81,9 +81,10 @@
 .ys-giant { margin: 0; font-size: max(34px, 12.5cqw); font-weight: 900; letter-spacing: -.045em; line-height: .98; text-wrap: balance; overflow-wrap: anywhere; }
 .ys-huge { margin: 0; font-size: max(64px, 25cqw); font-weight: 900; letter-spacing: -.06em; line-height: .9; font-variant-numeric: tabular-nums;
   background: linear-gradient(180deg, #fff 30%, var(--ys-c)); -webkit-background-clip: text; background-clip: text; color: transparent;
-  /* the gradient only paints inside the box: room for what sticks out of so tight a line (the bottom of 3, 8…), taken
+  /* the gradient only paints inside the box: room for what sticks out of so tight a line (the bottom of 3, 8…, and the
+     right of the last figure, which the tight letter-spacing leaves outside: a 9), taken
      back with the margins so nothing moves */
-  padding: .08em .04em .14em; margin: -.08em -.04em -.14em; }
+  padding: .08em .16em .14em .06em; margin: -.08em -.16em -.14em -.06em; }
 .ys-big { margin: 0; font-size: max(22px, 7.4cqw); font-weight: 900; letter-spacing: -.03em; line-height: 1.1; text-wrap: balance; }
 .ys-line { margin: 0; max-width: 92%; font-size: max(15px, 4.5cqw); font-weight: 600; line-height: 1.35; opacity: .95; text-wrap: balance; }
 .ys-line b, .ys-big b { color: var(--ys-c); }
