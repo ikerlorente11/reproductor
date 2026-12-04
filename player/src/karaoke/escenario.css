@@ -83,3 +83,51 @@
 @keyframes rke-panel { from { transform: translateX(40px); opacity: 0; } }
 .rke-cola-head { display: flex; align-items: center; justify-content: space-between; }
 .rke-cola-head h2 { margin: 0; }
+
+/* the score: as it goes, and at the end */
+.rke-puntos { margin-left: 6px; padding-left: 10px; border-left: 2px solid rgba(255,255,255,.4); font-variant-numeric: tabular-nums; font-size: 1.15em; }
+.rke-multi { padding: 1px 9px; border-radius: 999px; background: #ffd23f; color: #3a2a00; font-weight: 900; animation: rke-salta .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+@keyframes rke-salta { from { transform: scale(2); } }
+.rke-lienzo { position: relative; min-height: 0; }
+.rke-lienzo .rke-notas { position: absolute; inset: 0; }
+.rke-aviso-vivo { --rk-c: #ff3d8b; position: absolute; left: 50%; top: 14%; margin: 0; display: grid; justify-items: center; pointer-events: none;
+  font-size: clamp(34px, 4.6vw, 90px); font-weight: 900; letter-spacing: -.02em; color: #fff; text-shadow: 0 0 30px var(--rk-c), 0 4px 0 rgba(0,0,0,.3);
+  animation: rke-aviso 1.6s ease-out both; }
+.rke-aviso-vivo small { font-size: .32em; letter-spacing: .1em; text-transform: uppercase; opacity: .85; }
+.rke-nivel-perfecto, .rke-nivel-racha { color: #ffd23f; --rk-c: #ffb300; }
+.rke-nivel-casi, .rke-nivel-fallo { font-size: clamp(26px, 3vw, 60px); opacity: .85; }
+@keyframes rke-aviso { 0% { transform: translateX(-50%) scale(.4); opacity: 0; } 15% { transform: translateX(-50%) scale(1.12); opacity: 1; }
+  30% { transform: translateX(-50%) scale(1); } 75% { opacity: 1; } 100% { transform: translateX(-50%) translateY(-30px); opacity: 0; } }
+.rke-racha { position: absolute; right: 22px; top: 10px; margin: 0; padding: 4px 14px; border-radius: 999px; background: rgba(255, 210, 63, .16); color: #ffd23f; font-weight: 800; }
+.rke-reto { margin: 0; font-size: 1.2em; opacity: .9; }
+.rke-reto b { font-variant-numeric: tabular-nums; }
+
+.rke-resultados { display: grid; align-content: center; justify-items: center; gap: 1.6vh; padding: 0 24px 4vh; text-align: center; overflow: auto; }
+.rke-tarjetas-res { display: flex; gap: 3vw; flex-wrap: wrap; justify-content: center; align-items: stretch; }
+.rke-res { --rk-c: #888; position: relative; display: grid; justify-items: center; align-content: start; gap: 1vh; width: min(460px, 86vw); padding: 3vh 26px 2.4vh;
+  border-radius: 26px; background: linear-gradient(180deg, color-mix(in srgb, var(--rk-c) 26%, transparent), rgba(255,255,255,.05)); border: 2px solid color-mix(in srgb, var(--rk-c) 50%, transparent);
+  animation: rke-entra .6s cubic-bezier(.2, 1.4, .4, 1) both; }
+.rke-res:nth-child(2) { animation-delay: .15s; }
+.rke-res-gana { border-color: #ffd23f; box-shadow: 0 0 50px rgba(255, 210, 63, .45); }
+.rke-copa { position: absolute; top: -26px; font-size: 48px; color: #ffd23f; filter: drop-shadow(0 0 16px rgba(255, 210, 63, .9)); animation: rke-salta .7s .8s cubic-bezier(.2, 1.6, .4, 1) both; }
+.rke-res-nombre { font-size: clamp(22px, 2.4vw, 44px); font-weight: 900; }
+.rke-res-puntos { font-size: clamp(48px, 6.4vw, 124px); font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 0 34px var(--rk-c); }
+.rke-estrellas { display: flex; gap: 6px; font-size: clamp(26px, 2.8vw, 52px); }
+.rke-estrellas i { font-style: normal; color: rgba(255,255,255,.15); }
+.rke-estrellas i.on { color: #ffd23f; text-shadow: 0 0 18px rgba(255, 210, 63, .8); animation: rke-salta .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+.rke-nuevo-record { padding: 4px 16px; border-radius: 999px; background: #ffd23f; color: #3a2a00; font-weight: 900; text-transform: uppercase; letter-spacing: .08em;
+  animation: rke-late 1.2s 1.8s ease-out both; }
+.rke-desglose { display: grid; gap: 6px; width: 100%; margin-top: 4px; }
+.rke-desglose > span { display: grid; grid-template-columns: 7.5em 1fr 3.4em; align-items: center; gap: 10px; text-align: left; }
+.rke-desglose small { opacity: .8; font-weight: 700; }
+.rke-desglose b { text-align: right; font-variant-numeric: tabular-nums; }
+.rke-barrita { height: 10px; border-radius: 999px; background: rgba(255,255,255,.12); overflow: hidden; }
+.rke-barrita i { display: block; height: 100%; background: var(--rk-c); border-radius: inherit; transform-origin: left; animation: rke-crece 1.2s .5s ease-out both; }
+@keyframes rke-crece { from { transform: scaleX(0); } }
+.rke-comentario { margin: 4px 0 0; font-size: 1.05em; line-height: 1.4; opacity: .92; }
+.rke-res-extra { opacity: .65; }
+.rke-sesion { list-style: none; margin: 0; padding: 10px 14px; display: grid; gap: 4px; border-radius: 18px; background: rgba(255,255,255,.06); min-width: min(420px, 86vw); }
+.rke-sesion li { --rk-c: #888; display: grid; grid-template-columns: 1.6em auto 1fr auto auto; gap: 10px; align-items: center; text-align: left; }
+.rke-sesion-pos { font-weight: 900; opacity: .6; }
+.rke-sesion b { font-variant-numeric: tabular-nums; }
+.rke-sesion small { opacity: .6; }

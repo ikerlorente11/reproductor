@@ -1,7 +1,7 @@
 // node --experimental-strip-types test/karaoke-mesa.test.ts
 import assert from 'node:assert/strict'
 import { nextTick } from 'vue'
-import { Mesa, ajustarCantantes, letraDe, marcas, pendientes, type Almacen } from '../src/karaoke/mesa.ts'
+import { Mesa, ajustarCantantes, ganador, letraDe, marcadorSesion, marcas, pendientes, records, type Actuacion, type Almacen } from '../src/karaoke/mesa.ts'
 import type { Song } from '../src/lib/library.ts'
 
 let guardado: string | null = null
@@ -102,4 +102,34 @@ await nextTick()
 avisar(JSON.stringify({ participantes: [], cola: [], historico: [{ id: 'x' }] }))
 assert.equal(aqui.state.participantes.length, 0)
 assert.equal(aqui.state.historico.length, 1)
+
+// the records, the session's scoreboard and the duel's winner
+const A = (id: string, key: string, fecha: number, puntos: Record<string, number> | null, modo: Actuacion['modo'] = 'solo', estado: Actuacion['estado'] = 'terminada'): Actuacion =>
+  ({ id, cancion: { key, path: key, title: key, artist: '', album: '', cover: null, duration: 1 }, modo, cantantes: Object.keys(puntos || { x: 0 }), voz: false, diversion: false, fecha, estado, puntos })
+const hist = [ // newest first, as the table keeps it
+  A('5', 'b', 50, { eva: 9100, raul: 8000 }, 'duelo'),
+  A('4', 'a', 40, { raul: 7000 }),
+  A('3', 'a', 30, null, 'solo', 'cancelada'),
+  A('2', 'a', 20, { eva: 7000 }),
+  A('1', 'b', 10, { raul: 9100 })
+]
+const rec = records(hist)
+assert.deepEqual(rec.a, { puntos: 7000, quien: 'eva', fecha: 20, actuacion: '2' }) // a tie: who made it first
+assert.deepEqual(rec.b, { puntos: 9100, quien: 'raul', fecha: 10, actuacion: '1' })
+assert.deepEqual(marcadorSesion(hist, 15), [
+  { id: 'eva', cantadas: 2, total: 16100, mejor: 9100 },
+  { id: 'raul', cantadas: 2, total: 15000, mejor: 8000 }
+])
+assert.equal(ganador(hist[0]), 'eva')
+assert.equal(ganador({ modo: 'duelo', cantantes: ['a', 'b'], puntos: { a: 5, b: 5 } }), null)
+assert.equal(ganador(hist[1]), null)
+// registered with each one's breakdown (not for fun, not cancelled)
+const conPuntos = new Mesa(null, { url: async (c) => c.key, almacen: { get: () => null, set: () => {} } })
+const evaId = conPuntos.crear('Eva').id
+const tp = conPuntos.anadir(cancion('p'), { modo: 'solo', cantantes: [evaId], voz: false, diversion: false })
+const reg = conPuntos.registrar(tp.id, 'terminada', { [evaId]: 8200 }, { [evaId]: { afinacion: 0.9, ritmo: 0.8, constancia: 0.7, estrellas: 4, comboMax: 30 } })!
+assert.equal(reg.detalle?.[evaId].estrellas, 4)
+assert.equal(conPuntos.records().p.puntos, 8200)
+const td = conPuntos.anadir(cancion('d'), { modo: 'solo', cantantes: [evaId], voz: false, diversion: true })
+assert.equal(conPuntos.registrar(td.id, 'terminada', { [evaId]: 5000 }, {})!.puntos, null)
 console.log('karaoke-mesa: ok')

@@ -58,6 +58,17 @@ export interface Actuacion extends Forma {
   estado: 'terminada' | 'cancelada'
   /** each singer's score (0–10 000); null for fun or cancelled */
   puntos: Record<string, number> | null
+  /** how each one sang it (the score's breakdown), when it was scored */
+  detalle?: Record<string, Desglose> | null
+}
+
+/** A score's breakdown, kept with the performance: each part 0–1, the stars (0–5) and the longest run of notes. */
+export interface Desglose {
+  afinacion: number
+  ritmo: number
+  constancia: number
+  estrellas: number
+  comboMax: number
 }
 
 /** Where the table is kept (localStorage by default). */
@@ -112,6 +123,46 @@ export function ajustarCantantes(modo: Modo, cantantes: string[], conocidos: Set
 }
 
 /** The table's best: per participant, how many songs sung, their best score and their average. */
+/** The best of each song (by its key): the score, who made it and when; a duel's or a duet's, each one's. */
+export function records(historico: Actuacion[]): Record<string, { puntos: number; quien: string; fecha: number; actuacion: string }> {
+  const out: Record<string, { puntos: number; quien: string; fecha: number; actuacion: string }> = {}
+  // oldest first: a tie keeps who made it first
+  for (let i = historico.length - 1; i >= 0; i--) {
+    const a = historico[i]
+    if (a.estado !== 'terminada' || !a.puntos) continue
+    for (const [quien, puntos] of Object.entries(a.puntos)) {
+      const r = out[a.cancion.key]
+      if (!r || puntos > r.puntos) out[a.cancion.key] = { puntos, quien, fecha: a.fecha, actuacion: a.id }
+    }
+  }
+  return out
+}
+
+/** The session's scoreboard (what was sung since `desde`): per participant, songs, points added up and best, the most first. */
+export function marcadorSesion(historico: Actuacion[], desde: number): { id: string; cantadas: number; total: number; mejor: number }[] {
+  const out = new Map<string, { id: string; cantadas: number; total: number; mejor: number }>()
+  for (const a of historico) {
+    if (a.fecha < desde || a.estado !== 'terminada') continue
+    for (const id of a.cantantes) {
+      const m = out.get(id) || { id, cantadas: 0, total: 0, mejor: 0 }
+      m.cantadas++
+      const p = a.puntos?.[id] ?? 0
+      m.total += p
+      m.mejor = Math.max(m.mejor, p)
+      out.set(id, m)
+    }
+  }
+  return [...out.values()].sort((x, y) => y.total - x.total || y.mejor - x.mejor)
+}
+
+/** A duel's winner (a tie, or not a duel: nobody). */
+export function ganador(a: Pick<Actuacion, 'modo' | 'cantantes' | 'puntos'>): string | null {
+  if (a.modo !== 'duelo' || !a.puntos) return null
+  const [x, y] = a.cantantes.map((id) => [id, a.puntos![id] ?? -1] as const)
+  if (!x || !y || x[1] === y[1]) return null
+  return x[1] > y[1] ? x[0] : y[0]
+}
+
 export function marcas(historico: Actuacion[]): Record<string, { cantadas: number; mejor: number; media: number }> {
   const out: Record<string, { cantadas: number; mejor: number; media: number; suma: number; puntuadas: number }> = {}
   for (const a of historico) {
@@ -283,12 +334,13 @@ export class Mesa {
 
   // ---- the history ----
   /** A song of the queue sung (or left halfway): out of the queue, into the history. */
-  registrar(turnoId: string, estado: Actuacion['estado'], puntos: Record<string, number> | null): Actuacion | null {
+  registrar(turnoId: string, estado: Actuacion['estado'], puntos: Record<string, number> | null, detalle?: Record<string, Desglose> | null): Actuacion | null {
     const t = this.turno(turnoId)
     if (!t) return null
     this.quitar(turnoId)
     const a: Actuacion = { id: nuevoId(), cancion: t.cancion, modo: t.modo, cantantes: t.cantantes, voz: t.voz, diversion: t.diversion,
                            fecha: Date.now(), estado, puntos: estado === 'terminada' && !t.diversion ? puntos : null }
+    if (a.puntos && detalle) a.detalle = detalle
     this.state.historico.unshift(a)
     if (this.state.historico.length > HISTORICO_MAX) this.state.historico.length = HISTORICO_MAX
     return this.state.historico[0]
@@ -301,6 +353,7 @@ export class Mesa {
   }
   olvidar(id: string) { this.state.historico = this.state.historico.filter((a) => a.id !== id) }
   marcas() { return marcas(this.state.historico) }
+  records() { return records(this.state.historico) }
 }
 
 /** The table, for the karaoke's pages (the Shell provides it when the app does the karaoke). */

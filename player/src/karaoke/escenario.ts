@@ -9,10 +9,11 @@
  * only a remote control: what the stage is doing comes through `CanalEscenario` and what to do goes back.
  */
 import { inject, markRaw, reactive, watch, type InjectionKey } from 'vue'
-import { MICRO_DEFECTO, rondas, type Linea, type Ronda } from './actuacion.ts'
+import { MICRO_DEFECTO, lineaEn, rondas, type Linea, type Parte, type Ronda } from './actuacion.ts'
 import { midi, notas, rango, suavizada, type Melodia, type Nota } from './melodia.ts'
 import { CENTRO_VENTANA, Micro, RMS_MIN } from './micro.ts'
-import type { Mesa, Turno } from './mesa.ts'
+import type { Desglose, Mesa, Turno } from './mesa.ts'
+import { Marcador, type Nivel, type Resultado } from './puntuacion.ts'
 import type { CancionKaraoke } from './procesado.ts'
 import { avance } from './procesado.ts'
 
@@ -53,6 +54,18 @@ export interface Vista {
   sinMicro: boolean
   /** the sound is waiting for a click (a window opened without one cannot play) */
   bloqueado: boolean
+  /** it is scored (not for fun, and the song has a melody to score against) */
+  puntua: boolean
+  /** each singer's score as it goes: the points, the multiplier and the run of good notes */
+  marcador: Record<string, { puntos: number; multi: number; racha: number }>
+  /** what the score says now («¡Perfecto!», a run): `n` changes with each one */
+  aviso: { texto: string; nivel: Nivel | 'racha'; quien: string; n: number } | null
+  /** how each one sang (once their round is over) */
+  resultados: Record<string, Resultado>
+  /** the song's best before this time (its record) */
+  record: { puntos: number; quien: string } | null
+  /** when the stage opened: the session's scoreboard counts from here */
+  sesionDesde: number
 }
 
 /** Messages between the table's window and the stage's. */
@@ -92,11 +105,29 @@ export interface Partitura {
   /** the lines are not the song's own times (only its text, spread over the song) */
   aproximada: boolean
   rondas: Ronda[]
+  /** how each note was sung (0–1; NaN not yet), for the bars' colour */
+  calidad: Float32Array
 }
+
+/** The notes a part sings (indices of the melody's): all of them, unless the lines are shared out (the duet): then
+ *  those of its lines, and those of lines nobody has (an instrumental's backing voices) for everyone. */
+export function notasDeParte(notas: Nota[], lineas: Linea[], ronda: Ronda, parte: Parte): number[] {
+  const todas = notas.map((_, i) => i)
+  if (ronda.partes.length < 2 || !lineas.length) return todas
+  return todas.filter((i) => {
+    const l = Math.max(0, lineaEn(lineas, notas[i].a + 0.05))
+    return parte.lineas.includes(l) || !ronda.partes.some((p) => p.lineas.includes(l))
+  })
+}
+
+const TEXTO_NIVEL: Record<Nivel, string> = { perfecto: '¡Perfecto!', genial: '¡Genial!', bien: '¡Bien!', casi: 'Casi…', fallo: '¡Ánimo!' }
 
 const CUENTA = 10
 const CUENTA_RONDA = 6
 const APLAUSO = 6
+const APLAUSO_PUNTOS = 14
+/** a note is marked this long after it ends (what the voice takes to arrive) */
+const MARGEN = 0.35
 /** the singer's voice drawn this far back (seconds) */
 const RASTRO = 4
 
@@ -123,7 +154,8 @@ export function lineasDe(t: Pick<Turno, 'lineas' | 'texto'>, duracion: number): 
 export class Escenario {
   readonly state: Vista = reactive({
     fase: 'cerrado' as Fase, turno: null, ronda: 0, rondas: 0, cantan: [], cuenta: null, preparando: null, error: '',
-    tiempo: 0, duracion: 0, ...prefs(), micro: '', sinMicro: false, bloqueado: false
+    tiempo: 0, duracion: 0, ...prefs(), micro: '', sinMicro: false, bloqueado: false,
+    puntua: false, marcador: {}, aviso: null, resultados: {}, record: null, sesionDesde: Date.now()
   })
   /** open on the other screen: this one only says what to do */
   fuera = false
@@ -137,6 +169,8 @@ export class Escenario {
   private gVoz: GainNode | null = null
   private fuentes: AudioBufferSourceNode[] = []
   private inicio = 0
+  /** the song is sounding (until then, its time is 0: nothing moves while it waits for a click) */
+  private sonando = false
   private sonido: { inst: AudioBuffer; voz: AudioBuffer | null; meta: CancionKaraoke['meta'] } | null = null
   private corriendo = 0
   private siguienteYa: (() => void) | null = null
@@ -144,6 +178,10 @@ export class Escenario {
   private apagarCanal: (() => void) | null = null
   private apagarVista: (() => void) | null = null
   private reloj: any = null
+  /** the singer's voice this round, its pitch every frame of the song (NaN quiet) */
+  private grabacion: Float32Array | null = null
+  private marcadores: { parte: Parte; m: Marcador; indices: number[] }[] = []
+  private avisos = 0
   private readonly antes?: () => void
   private readonly ventana: boolean
 
@@ -167,6 +205,7 @@ export class Escenario {
   /** The stage on: on the other screen if there is one, else over this window. */
   async abrir() {
     if (this.state.fase !== 'cerrado') return
+    this.state.sesionDesde = Date.now()
     this.antes?.()
     if (this.pantallas && await this.pantallas.abrirFuera().catch(() => false)) {
       this.fuera = true
@@ -295,6 +334,12 @@ export class Escenario {
       this.state.rondas = turno.modo === 'duelo' ? 2 : 1
       this.state.cantan = turno.modo === 'duelo' ? [turno.cantantes[0]] : turno.cantantes
       this.state.cuenta = null
+      this.state.resultados = {}
+      this.state.marcador = {}
+      this.state.aviso = null
+      this.state.puntua = !turno.diversion
+      const r = this.mesa.records()[turno.cancion.key]
+      this.state.record = r ? { puntos: r.puntos, quien: r.quien } : null
       const cancion = await this.lista(turno, vivo)
       if (!vivo()) return
       if (!cancion) continue
@@ -316,6 +361,8 @@ export class Escenario {
       await Promise.race([micro, new Promise((r) => setTimeout(r, 8000))])
       const rs = this.partitura!.rondas
       this.state.rondas = rs.length
+      // no melody measured (nobody sings in it, or it failed): sung without score
+      if (!this.partitura!.notas.length) this.state.puntua = false
       let entera = true
       for (let r = 0; r < rs.length && vivo(); r++) {
         this.state.ronda = r
@@ -325,15 +372,21 @@ export class Escenario {
           await this.cuentaAtras(CUENTA_RONDA, vivo)
           if (!vivo()) return
         }
+        this.empezarRonda(rs[r])
         this.state.fase = 'cantando'
-        entera = await this.cantar(vivo)
+        entera = (await this.cantar(vivo)) && entera
+        if (vivo()) this.acabarRonda()
       }
       if (!vivo()) return
-      // sung: to the history (the score comes with the scoring); then a moment for the applause
-      this.mesa.registrar(turno.id, entera ? 'terminada' : 'cancelada', null)
+      // sung: to the history with each one's score; then a moment for the applause (and the results)
+      const res = this.state.resultados
+      const puntos = this.state.puntua && entera ? Object.fromEntries(Object.entries(res).map(([id, x]) => [id, x.puntos])) : null
+      const detalle: Record<string, Desglose> | null = puntos ? Object.fromEntries(Object.entries(res).map(([id, x]) =>
+        [id, { afinacion: x.afinacion, ritmo: x.ritmo, constancia: x.constancia, estrellas: x.estrellas, comboMax: x.comboMax }])) : null
+      this.mesa.registrar(turno.id, entera ? 'terminada' : 'cancelada', puntos, detalle)
       this.state.fase = 'fin'
       this.state.cantan = turno.cantantes
-      await this.cuentaAtras(APLAUSO, vivo)
+      await this.cuentaAtras(this.state.puntua ? APLAUSO_PUNTOS : APLAUSO, vivo)
     }
   }
 
@@ -406,11 +459,12 @@ export class Escenario {
       fetch(c.melodia).then((r) => (r.ok ? r.json() as Promise<Melodia> : { hop: 0.01, f0: [] }))
     ])
     const ns = notas(mel)
+    const calidad = new Float32Array(ns.length).fill(NaN)
     const duracion = inst.duration
     const { lineas, aproximada } = lineasDe(turno, duracion)
     if (!vivo()) return
     this.sonido = { inst, voz, meta: c.meta }
-    this.partitura = markRaw({ notas: ns, tono: suavizada(mel), hop: mel.hop || 0.01, rango: rango(ns), lineas, aproximada, rondas: rondas(turno, lineas, [MICRO_DEFECTO]) })
+    this.partitura = markRaw({ notas: ns, tono: suavizada(mel), hop: mel.hop || 0.01, rango: rango(ns), lineas, aproximada, rondas: rondas(turno, lineas, [MICRO_DEFECTO]), calidad })
     this.state.duracion = duracion
   }
 
@@ -419,10 +473,14 @@ export class Escenario {
     const ctx = this.audio()
     try {
       this.micro = await Micro.abrir(ctx, (m) => {
-        if (this.state.fase !== 'cantando') return
+        if (this.state.fase !== 'cantando' || !this.sonando) return
         // the moment of the song the singer sang it: the window's centre, less what the sound takes to come out
         const t = m.t - CENTRO_VENTANA - this.salida() - this.inicio
-        this.voz.push({ t, m: m.f0 > 0 && m.rms >= RMS_MIN ? midi(m.f0) : NaN })
+        const tono = m.f0 > 0 && m.rms >= RMS_MIN ? midi(m.f0) : NaN
+        this.voz.push({ t, m: tono })
+        const g = this.grabacion
+        const k = Math.round(t / (this.partitura?.hop || 0.01))
+        if (g && k >= 0 && k < g.length) g[k] = tono
         while (this.voz.length && this.voz[0].t < t - RASTRO) this.voz.shift()
       })
       this.state.micro = this.micro.nombre
@@ -448,7 +506,8 @@ export class Escenario {
   /** Plays the song once (a round); whether it was sung to the end. */
   private async cantar(vivo: () => boolean): Promise<boolean> {
     const ctx = this.audio()
-    if (ctx.state !== 'running') await ctx.resume().catch(() => {})
+    // without a click first, resume() may neither start nor fail: it is not waited for long
+    if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 400))])
     if (ctx.state !== 'running') {
       // a window opened without a click cannot play: one click on the stage and it starts
       this.state.bloqueado = true
@@ -477,22 +536,74 @@ export class Escenario {
       this.fuentes.push(v)
     }
     this.inicio = ctx.currentTime + 0.15
+    this.sonando = true
     for (const f of this.fuentes) f.start(this.inicio)
+    const marcar = setInterval(() => { if (this.state.puntua) this.puntuar(this.tiempo() - MARGEN) }, 100)
     return new Promise<boolean>((ok) => {
-      this.finCancion = () => ok(false)
-      inst.onended = () => { this.finCancion = null; ok(vivo()) }
+      this.finCancion = () => { clearInterval(marcar); ok(false) }
+      inst.onended = () => { clearInterval(marcar); this.sonando = false; this.finCancion = null; ok(vivo()) }
     })
+  }
+
+  // ---- the score ----
+
+  /** A round starts: the voice recorded anew, a scoreboard for each part with its notes. */
+  private empezarRonda(r: Ronda) {
+    const p = this.partitura!
+    this.grabacion = new Float32Array(Math.ceil(this.state.duracion / p.hop) + 2).fill(NaN)
+    this.marcadores = []
+    for (let i = 0; i < p.calidad.length; i++) p.calidad[i] = NaN
+    if (!this.state.puntua) return
+    for (const parte of r.partes) {
+      const indices = notasDeParte(p.notas, p.lineas, r, parte)
+      const ns = indices.map((i) => p.notas[i])
+      const ls = p.lineas.length && !p.aproximada ? ns.map((n) => Math.max(0, lineaEn(p.lineas, n.a + 0.05))) : ns.map(() => -1)
+      this.marcadores.push({ parte, m: new Marcador(ns, ls, p.tono, p.hop), indices })
+      this.state.marcador[parte.participante] = { puntos: 0, multi: 1, racha: 0 }
+    }
+  }
+
+  /** Marks the notes sung by now (or all of them, `hasta` Infinity) and says how it goes. */
+  private puntuar(hasta: number) {
+    const p = this.partitura
+    const g = this.grabacion
+    if (!p || !g) return
+    let mejorLinea: { q: number; nivel: Nivel; quien: string } | null = null
+    for (const { parte, m, indices } of this.marcadores) {
+      const antes = m.multi
+      for (const e of m.evaluar(g, hasta)) {
+        if (e.tipo === 'nota') {
+          const i = indices[e.i]
+          p.calidad[i] = isNaN(p.calidad[i]) ? e.calidad.q : Math.max(p.calidad[i], e.calidad.q)
+        } else if (!mejorLinea || e.q > mejorLinea.q) mejorLinea = { q: e.q, nivel: e.nivel, quien: parte.participante }
+      }
+      this.state.marcador[parte.participante] = { puntos: m.puntos, multi: m.multi, racha: m.racha }
+      if (hasta !== Infinity && m.multi > antes) this.avisar(`¡Racha! ×${m.multi}`, 'racha', parte.participante)
+    }
+    if (mejorLinea && hasta !== Infinity) this.avisar(TEXTO_NIVEL[mejorLinea.nivel], mejorLinea.nivel, mejorLinea.quien)
+  }
+
+  private avisar(texto: string, nivel: Nivel | 'racha', quien: string) {
+    this.state.aviso = { texto, nivel, quien, n: ++this.avisos }
+  }
+
+  /** The round is over: what is left marked, and each one's result. */
+  private acabarRonda() {
+    if (!this.state.puntua || !this.grabacion) return
+    this.puntuar(Infinity)
+    for (const { parte, m } of this.marcadores) this.state.resultados[parte.participante] = m.resultado(this.grabacion)
   }
 
   /** The second of the song heard now (what the speakers give out). */
   tiempo(): number {
-    if (!this.ctx || this.state.fase !== 'cantando') return 0
+    if (!this.ctx || !this.sonando || this.state.fase !== 'cantando') return 0
     return Math.max(0, this.ctx.currentTime - this.inicio - this.salida())
   }
 
   private parar() {
     for (const f of this.fuentes) { f.onended = null; try { f.stop() } catch (_) {} ; try { f.disconnect() } catch (_) {} }
     this.fuentes = []
+    this.sonando = false
     this.gVoz = null
     this.finCancion?.()
     this.finCancion = null

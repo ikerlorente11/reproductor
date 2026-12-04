@@ -141,3 +141,12 @@
 .rk button.rp-chip { background: transparent; color: inherit; font: inherit; font-size: 13px; }
 .rk button.rp-chip.on { background: rgba(31,184,102,.16); color: var(--rp-accent-2); }
 .rk button.rk-chip-persona.on { background: var(--rk-c); color: #fff; }
+.rk-record { font-style: normal; padding: 0 6px; margin-left: 2px; border-radius: 999px; background: #ffd23f; color: #3a2a00; font-size: 10.5px; font-weight: 850; text-transform: uppercase; letter-spacing: .04em; }
+
+.rk-mando-puntos { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+/* the records */
+.rk-podio { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+.rk-podio li { --rk-c: #888; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--rp-surface-2); border-left: 5px solid var(--rk-c); }
+.rk-podio li .rk-dot { width: 32px; height: 32px; font-size: 15px; }
+.rk-podio-pos { font-size: 22px; font-weight: 900; color: var(--rp-muted); min-width: 18px; }
+.rk-podio li:first-child .rk-podio-pos { color: #d9a400; }

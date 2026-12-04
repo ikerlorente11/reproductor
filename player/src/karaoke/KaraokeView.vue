@@ -25,6 +25,11 @@
           <template v-else-if="escenario.state.preparando != null"> · preparándose ({{ Math.round(escenario.state.preparando * 100) }} %)</template>
         </strong>
         <strong v-else>La cola está vacía</strong>
+        <span v-if="escenario.state.puntua && Object.keys(escenario.state.marcador).length" class="rk-mando-puntos">
+          <span v-for="(m, id) in escenario.state.marcador" :key="id" class="rk-pill" :style="{ '--rk-c': mesa.color(String(id)) }">
+            {{ mesa.nombre(String(id)) }}<b>{{ fmtPuntos(escenario.state.resultados[id]?.puntos ?? m.puntos) }}</b><template v-if="m.multi > 1"> ×{{ m.multi }}</template>
+          </span>
+        </span>
         <small v-if="escenario.state.error" class="rk-mal">{{ escenario.state.error }}</small>
         <small v-if="escenario.state.sinMicro" class="rk-mal">{{ escenario.state.micro }}</small>
       </span>
@@ -66,6 +71,7 @@
 
     <ColaKaraoke v-if="tab === 'cola'" />
     <ParticipantesKaraoke v-else-if="tab === 'participantes'" />
+    <RecordsKaraoke v-else-if="tab === 'records'" />
     <HistoricoKaraoke v-else :quien="quien" />
   </div>
 </template>
@@ -73,12 +79,13 @@
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
 import { useStore } from '../lib/store'
-import { useMesa } from './mesa'
+import { fmtPuntos, useMesa } from './mesa'
 import { useEscenario, type Fase } from './escenario'
 import { fmtTime } from '../lib/library'
 import ColaKaraoke from './ColaKaraoke.vue'
 import ParticipantesKaraoke from './ParticipantesKaraoke.vue'
 import HistoricoKaraoke from './HistoricoKaraoke.vue'
+import RecordsKaraoke from './RecordsKaraoke.vue'
 import './karaoke.css'
 
 const props = defineProps<{ tab?: string }>()
@@ -91,7 +98,8 @@ const procesado = mesa.procesado
 const TABS = [
   { key: 'cola', nombre: 'Cola', icon: 'rp-i-queue' },
   { key: 'participantes', nombre: 'Participantes', icon: 'rp-i-group' },
-  { key: 'historico', nombre: 'Histórico', icon: 'rp-i-history' }
+  { key: 'historico', nombre: 'Histórico', icon: 'rp-i-history' },
+  { key: 'records', nombre: 'Récords', icon: 'rp-i-trophy' }
 ] as const
 type Tab = typeof TABS[number]['key']
 /** the part open; the history may come for one participant (historico:<id>) */

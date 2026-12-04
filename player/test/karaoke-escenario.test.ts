@@ -93,4 +93,12 @@ assert.deepEqual(aprox.lineas.map((l) => [Math.round(l.t), l.text]), [[8, 'a'], 
 assert.deepEqual(lineasDe({ lineas: letra }, 100), { lineas: letra, aproximada: false })
 assert.deepEqual(lineasDe({ texto: null }, 100), { lineas: [], aproximada: false })
 
+// the duet's notes: each part its lines' (the chorus, and lines nobody has, both)
+const { notasDeParte } = await import('../src/karaoke/escenario.ts')
+const nd = [{ a: 10.5, b: 11, n: 60 }, { a: 22.5, b: 23, n: 62 }, { a: 41, b: 42, n: 64 }, { a: 56, b: 57, n: 65 }, { a: 19.5, b: 20, n: 60 }].sort((x, y) => x.a - y.a)
+const r0 = dueto[0]
+assert.deepEqual(notasDeParte(nd, letra, r0, r0.partes[0]).map((i) => nd[i].n), [60, 60, 64, 65]) // stanza 1, the empty line (nobody's), stanza 3, chorus
+assert.deepEqual(notasDeParte(nd, letra, r0, r0.partes[1]).map((i) => nd[i].n), [60, 62, 65])
+assert.equal(notasDeParte(nd, letra, solo[0], solo[0].partes[0]).length, nd.length)
+
 console.log('karaoke-escenario: ok')

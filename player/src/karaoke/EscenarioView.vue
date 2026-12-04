@@ -56,6 +56,8 @@
         <span v-if="!v.error" class="rke-progreso"><i :style="{ width: `${Math.round((v.preparando || 0) * 100)}%` }"></i></span>
       </div>
       <p v-if="v.error && v.cuenta != null" class="rke-error">{{ v.error }}</p>
+      <p v-if="aBatir" class="rke-reto">{{ aBatir }}</p>
+      <p v-else-if="v.record && v.puntua" class="rke-reto"><i class="rp-i rp-i-trophy" aria-hidden="true"></i> Récord de la canción: <b>{{ fmtPuntos(v.record.puntos) }}</b> · {{ mesa.nombre(v.record.quien) }}</p>
       <div class="rke-acciones">
         <button v-if="v.cuenta" class="rke-btn rke-btn-grande" @click="escenario.ya()"><i class="rp-i rp-i-play" aria-hidden="true"></i> ¡Ya!</button>
         <button v-if="v.ronda === 0" class="rke-btn" @click="escenario.saltar()">Pasarla al final de la cola</button>
@@ -67,10 +69,20 @@
       <div class="rke-cantan">
         <span v-for="id in v.cantan" :key="id" :class="['rke-pill', { 'rke-pill-on': cantaAhora.includes(id) }]" :style="{ '--rk-c': mesa.color(id) }">
           <span class="rke-avatar rke-avatar-s">{{ inicial(id) }}</span>{{ mesa.nombre(id) }}
+          <template v-if="v.puntua && v.marcador[id]">
+            <b class="rke-puntos">{{ fmtPuntos(v.marcador[id].puntos) }}</b>
+            <span v-if="v.marcador[id].multi > 1" class="rke-multi" :key="v.marcador[id].multi">×{{ v.marcador[id].multi }}</span>
+          </template>
         </span>
         <span v-if="v.rondas > 1" class="rke-etq">Ronda {{ v.ronda + 1 }} de {{ v.rondas }}</span>
       </div>
-      <canvas ref="lienzo" class="rke-notas" aria-hidden="true"></canvas>
+      <div class="rke-lienzo">
+        <canvas ref="lienzo" class="rke-notas" aria-hidden="true"></canvas>
+        <p v-if="v.aviso && v.puntua" :key="v.aviso.n" :class="['rke-aviso-vivo', `rke-nivel-${v.aviso.nivel}`]" :style="{ '--rk-c': mesa.color(v.aviso.quien) }">
+          {{ v.aviso.texto }}<small v-if="v.cantan.length > 1">{{ mesa.nombre(v.aviso.quien) }}</small>
+        </p>
+        <p v-if="v.puntua && rachaDe(cantaAhora) >= 4" class="rke-racha">{{ rachaDe(cantaAhora) }} notas seguidas</p>
+      </div>
       <div class="rke-letra" aria-live="off">
         <p v-if="entrada" class="rke-entrada">{{ entrada }}</p>
         <p ref="actual" :class="['rke-linea', 'rke-linea-actual', { 'rke-aprox': partitura?.aproximada }]" :style="{ '--rk-c': colorLinea(linea) }">{{ textoLinea(linea) }}</p>
@@ -81,6 +93,41 @@
     </section>
 
     <!-- sung -->
+    <section v-else-if="v.fase === 'fin' && v.turno && hayResultados" class="rke-resultados">
+      <p class="rke-kicker">{{ titularResultado }}</p>
+      <p class="rke-canta">«{{ v.turno.cancion.title }}»</p>
+      <div class="rke-tarjetas-res">
+        <article v-for="id in v.cantan" :key="id" :class="['rke-res', { 'rke-res-gana': ganadorFin === id }]" :style="{ '--rk-c': mesa.color(id) }">
+          <span v-if="ganadorFin === id" class="rke-copa" aria-label="Gana"><i class="rp-i rp-i-trophy" aria-hidden="true"></i></span>
+          <span class="rke-avatar">{{ inicial(id) }}</span>
+          <strong class="rke-res-nombre">{{ mesa.nombre(id) }}</strong>
+          <template v-if="v.resultados[id]">
+            <b class="rke-res-puntos">{{ fmtPuntos(contados[id] ?? 0) }}</b>
+            <span class="rke-estrellas" :aria-label="`${v.resultados[id].estrellas} de 5 estrellas`">
+              <i v-for="k in 5" :key="k" :class="{ on: k <= v.resultados[id].estrellas }" :style="{ animationDelay: `${0.9 + k * 0.15}s` }">★</i>
+            </span>
+            <span v-if="esRecord(id)" class="rke-nuevo-record">¡Nuevo récord!</span>
+            <span class="rke-desglose">
+              <span v-for="d in DESGLOSE" :key="d.k"><small>{{ d.nombre }}</small><span class="rke-barrita"><i :style="{ width: `${Math.round(v.resultados[id][d.k] * 100)}%` }"></i></span><b>{{ Math.round(v.resultados[id][d.k] * 100) }} %</b></span>
+            </span>
+            <p class="rke-comentario">{{ v.resultados[id].comentario }}</p>
+            <small class="rke-res-extra">{{ v.resultados[id].perfectas }} notas perfectas · racha de {{ v.resultados[id].comboMax }}</small>
+          </template>
+        </article>
+      </div>
+      <p v-if="v.turno.modo === 'dueto' && v.cantan.length === 2 && v.resultados[v.cantan[0]] && v.resultados[v.cantan[1]]" class="rke-sub">
+        Entre los dos: <b>{{ fmtPuntos(Math.round((v.resultados[v.cantan[0]].puntos + v.resultados[v.cantan[1]].puntos) / 2)) }}</b>
+      </p>
+      <ol v-if="sesion.length > 1" class="rke-sesion" aria-label="Marcador de la sesión">
+        <li v-for="(s, i) in sesion.slice(0, 6)" :key="s.id" :style="{ '--rk-c': mesa.color(s.id) }">
+          <span class="rke-sesion-pos">{{ i + 1 }}</span><span class="rke-avatar rke-avatar-s">{{ inicial(s.id) }}</span>
+          <span class="rke-sesion-nombre">{{ mesa.nombre(s.id) }}</span><b>{{ fmtPuntos(s.total) }}</b><small>{{ s.cantadas }} {{ s.cantadas === 1 ? 'canción' : 'canciones' }}</small>
+        </li>
+      </ol>
+      <p class="rke-sub">{{ siguienteTexto }}</p>
+      <div class="rke-acciones"><button class="rke-btn rke-btn-grande" @click="escenario.ya()">Siguiente <template v-if="v.cuenta">({{ v.cuenta }})</template></button></div>
+    </section>
+
     <section v-else-if="v.fase === 'fin' && v.turno" class="rke-fin">
       <p class="rke-kicker">¡Bravo!</p>
       <div class="rke-quienes">
@@ -125,6 +172,7 @@ import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, r
 import { lineaEn, avanceLinea, quienCanta } from './actuacion'
 import { notaEn, plegar, tonoEn } from './melodia'
 import type { Escenario } from './escenario'
+import { fmtPuntos, ganador, marcadorSesion } from './mesa'
 import './escenario.css'
 
 const props = defineProps<{
@@ -151,6 +199,47 @@ const siguienteTexto = computed(() => {
   const otra = mesa.state.cola.find((t) => mesa.completo(t))
   return otra ? `Ahora: ${otra.cantantes.map((id) => mesa.nombre(id)).join(' y ')} con «${otra.cancion.title}»` : 'No queda nada en la cola.'
 })
+
+// ---- the score ----
+const DESGLOSE = [{ k: 'afinacion', nombre: 'Afinación' }, { k: 'ritmo', nombre: 'Ritmo' }, { k: 'constancia', nombre: 'Constancia' }] as const
+const rachaDe = (ids: string[]) => Math.max(0, ...ids.map((id) => v.marcador[id]?.racha || 0))
+/** the duel's second round: what to beat */
+const aBatir = computed(() => {
+  if (v.turno?.modo !== 'duelo' || v.ronda < 1 || !v.puntua) return ''
+  const primero = v.turno.cantantes[0]
+  const r = v.resultados[primero]
+  return r ? `${mesa.nombre(primero)} ha hecho ${fmtPuntos(r.puntos)}. ¿Podrá ${mesa.nombre(v.cantan[0] || '')} superarlo?` : ''
+})
+const hayResultados = computed(() => v.puntua && v.cantan.some((id) => v.resultados[id]))
+const ganadorFin = computed(() => (v.turno ? ganador({ modo: v.turno.modo, cantantes: v.cantan, puntos: Object.fromEntries(Object.entries(v.resultados).map(([id, r]) => [id, r.puntos])) }) : null))
+const titularResultado = computed(() => {
+  if (v.turno?.modo === 'duelo') return ganadorFin.value ? `¡Gana ${mesa.nombre(ganadorFin.value)}!` : '¡Empate!'
+  const mejor = Math.max(...v.cantan.map((id) => v.resultados[id]?.puntos || 0))
+  return mejor >= 9000 ? '¡Increíble!' : mejor >= 7500 ? '¡Bravo!' : mejor >= 5000 ? '¡Muy bien!' : '¡Gracias!'
+})
+/** the best of the song before, beaten by this one (and the best of this time) */
+function esRecord(id: string) {
+  const r = v.resultados[id]
+  if (!r || r.puntos <= 0 || (v.record && r.puntos <= v.record.puntos)) return false
+  return v.cantan.every((o) => o === id || (v.resultados[o]?.puntos ?? 0) < r.puntos)
+}
+const sesion = computed(() => (v.fase === 'fin' ? marcadorSesion(mesa.state.historico, v.sesionDesde) : []))
+/** the score counting up on the results */
+const contados = ref<Record<string, number>>({})
+let contarRaf = 0
+watch(() => v.fase === 'fin' && hayResultados.value, (si) => {
+  cancelAnimationFrame(contarRaf)
+  contados.value = {}
+  if (!si) return
+  const t0 = performance.now()
+  const paso = () => {
+    const x = Math.min(1, (performance.now() - t0) / 1600)
+    const e = 1 - (1 - x) ** 3
+    contados.value = Object.fromEntries(Object.entries(v.resultados).map(([id, r]) => [id, Math.round(r.puntos * e)]))
+    if (x < 1) contarRaf = requestAnimationFrame(paso)
+  }
+  contarRaf = requestAnimationFrame(paso)
+}, { immediate: true })
 
 // ---- the mouse: the bar shows while it moves ----
 const quieto = ref(false)
@@ -241,7 +330,8 @@ function dibujar() {
 
   // the notes
   const h = Math.max(6 * dpr, alto * 0.62)
-  for (const nota of p.notas) {
+  for (let k = 0; k < p.notas.length; k++) {
+    const nota = p.notas[k]
     if (nota.b < t - ATRAS) continue
     if (nota.a > t + DELANTE) break
     const n = enRango(nota.n)
@@ -249,10 +339,13 @@ function dibujar() {
     const xb = X(nota.b)
     const y = Y(n) - h / 2
     const ahora = nota.a <= t && nota.b >= t
-    g.globalAlpha = nota.b < t ? 0.35 : 1
-    g.fillStyle = colorNota(nota.a)
+    // a note sung: gold if it was perfect, its colour if it went well, faint if it did not
+    const q = p.calidad[k]
+    const dorada = !isNaN(q) && q >= 0.88
+    g.globalAlpha = nota.b >= t ? 1 : isNaN(q) ? 0.35 : q >= 0.5 ? 0.95 : 0.22
+    g.fillStyle = dorada ? '#ffd23f' : colorNota(nota.a)
     g.shadowColor = g.fillStyle
-    g.shadowBlur = ahora ? 22 * dpr : 0
+    g.shadowBlur = ahora ? 22 * dpr : dorada ? 16 * dpr : 0
     redondo(g, xa, y, Math.max(h, xb - xa), h, h / 2)
     g.fill()
   }

@@ -220,14 +220,24 @@ Resultados en `karaoke/fase0/LEEME.md`.
   el dueto repartido por estrofas y el estribillo para los dos). La letra sin sincronizar se reparte por la canción.
   Probado en el navegador con una canción sintética y un «cantante perfecto» (solo, duelo, dueto, salir a medias).
 - Sin probar aún: en la app de verdad (con la tele por HDMI, el permiso del micro en WebView2 y una canción procesada).
-  Al acabar, la actuación entra en el histórico sin nota (la pone la fase 4).
+  Al acabar, la actuación entra en el histórico con la nota de cada uno (fase 4).
 
 ### Fase 4: puntuación y juego
-- [ ] Puntuación de miles (máximo 10 000), sin niveles de dificultad: tono (sin tener en cuenta la octava), ritmo y
-  constancia, por nota y por línea. Pura y con pruebas (`player/test/`).
-- [ ] Feedback en vivo tipo arcade («¡Perfecto!», combos, multiplicador); resultados con nota, estrellas, desglose y
-  un comentario; marcador de la sesión; en el duelo, los dos lado a lado y el ganador.
-- [ ] Historial de cada participante y récords por canción.
+- [x] Puntuación de miles (máximo 10 000), sin niveles de dificultad: tono (sin tener en cuenta la octava), ritmo y
+  constancia, por nota y por línea. Pura y con pruebas (`player/test/`). → `puntuacion.ts`: afinación (todo a menos
+  de 40 cents, nada a 150), entrada a tiempo (todo a menos de 100 ms, nada a 400) y constancia en las notas de 0,3 s o
+  más (el vibrato no resta); cada nota vale su duración (hasta 1,2 s) y lo cantado de ella. La voz se puede desplazar
+  hasta ±80 ms por nota (el retraso hasta el micro, hasta que se calibre en la fase 5). El 80 % de la nota es cómo se
+  canta cada nota y el 20 %, lo mismo con el multiplicador de la racha: media canción perfecta, ~4.500.
+- [x] Feedback en vivo tipo arcade («¡Perfecto!», combos, multiplicador); resultados con nota, estrellas, desglose y
+  un comentario; marcador de la sesión; en el duelo, los dos lado a lado y el ganador. → Los puntos y el ×2/×3/×4
+  junto a cada cantante, «N notas seguidas», un aviso al acabar cada línea (y al subir la racha) y las notas cantadas
+  en dorado (perfectas) o apagadas (falladas). En «Siguiente», el récord de la canción; en la segunda ronda del duelo,
+  la nota a batir. En el dueto, cada uno puntúa sus líneas y sale la media de los dos. El modo diversión no puntúa.
+- [x] Historial de cada participante y récords por canción. → El histórico guarda el desglose y las estrellas de cada
+  uno y marca los récords; pestaña «Récords» con el de cada canción, quién tiene más y «Batir el récord».
+- Probado en el navegador con un cantante sintético que sigue el reloj de la canción (solo, duelo con media canción
+  contra entera, dueto). Falta cantar de verdad: con voz humana puede hacer falta ajustar los umbrales.
 
 ### Fase 5: pulido
 - [ ] Calibración del retraso (la tele por HDMI suma 50–150 ms) y alineación automática de la voz con la referencia.

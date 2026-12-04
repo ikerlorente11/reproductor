@@ -27,7 +27,8 @@
         <span class="rk-resultado">
           <span v-for="id in a.cantantes" :key="id" class="rk-pill" :style="{ '--rk-c': mesa.color(id) }">
             <i v-if="ganador(a) === id" class="rp-i rp-i-trophy" title="Ganó" aria-label="Ganó"></i>
-            {{ mesa.nombre(id) }}<b v-if="a.puntos?.[id] != null">{{ fmtPuntos(a.puntos[id]) }}</b>
+            {{ mesa.nombre(id) }}<b v-if="a.puntos?.[id] != null">{{ fmtPuntos(a.puntos[id]) }}<template v-if="a.detalle?.[id]"> {{ '★'.repeat(a.detalle[id].estrellas) }}</template></b>
+            <i v-if="record[a.cancion.key]?.actuacion === a.id && record[a.cancion.key].quien === id" class="rk-record" title="Récord de esta canción">Récord</i>
           </span>
         </span>
         <span class="rk-acciones">
@@ -45,7 +46,7 @@
 import { computed, ref } from 'vue'
 import { ask } from '../lib/ask'
 import { useStore } from '../lib/store'
-import { fmtPuntos, useMesa, type Actuacion, type Forma } from './mesa'
+import { fmtPuntos, ganador, useMesa, type Actuacion, type Forma } from './mesa'
 import FormaDialog from './FormaDialog.vue'
 
 const props = defineProps<{ quien?: string }>()
@@ -53,6 +54,7 @@ const { go, notify } = useStore()
 const mesa = useMesa()
 const NOMBRE_MODO = { solo: 'Solo', duelo: 'Duelo', dueto: 'Dueto' }
 const quien = computed(() => props.quien || '')
+const record = computed(() => mesa.records())
 const vistas = computed(() => (quien.value ? mesa.state.historico.filter((a) => a.cantantes.includes(quien.value)) : mesa.state.historico))
 /** the participants who sang something (those still here) */
 const conActuaciones = computed(() => {
@@ -63,13 +65,6 @@ function filtrar(id: string) { go({ v: 'karaoke', tab: id ? `historico:${id}` : 
 
 const fmt = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 const fecha = (t: number) => fmt.format(new Date(t))
-/** a duel's winner (a tie: nobody) */
-function ganador(a: Actuacion): string | null {
-  if (a.modo !== 'duelo' || !a.puntos) return null
-  const [x, y] = a.cantantes.map((id) => [id, a.puntos![id] ?? -1] as const)
-  if (!x || !y || x[1] === y[1]) return null
-  return x[1] > y[1] ? x[0] : y[0]
-}
 
 const repitiendo = ref<Actuacion | null>(null)
 function repetir(f: Forma) {
