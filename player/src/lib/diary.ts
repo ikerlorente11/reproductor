@@ -200,7 +200,7 @@ function open(): Promise<IDBDatabase | null> {
   db = new Promise((resolve) => {
     try {
       if (typeof indexedDB === 'undefined') { resolve(null); return }
-      const req = indexedDB.open(DB, 2)
+      const req = indexedDB.open(DB, 3)
       req.onupgradeneeded = (ev) => {
         const d = req.result
         if (ev.oldVersion < 1) {
@@ -209,9 +209,12 @@ function open(): Promise<IDBDatabase | null> {
           d.createObjectStore('events', { keyPath: 'id', autoIncrement: true }).createIndex('at', 'at')
         }
         // the outbox: what goes to the server; what was kept before it, too (every device's year counts it all)
-        const out = d.createObjectStore('outbox', { autoIncrement: true })
+        const out = ev.oldVersion < 2 ? d.createObjectStore('outbox', { autoIncrement: true }) : req.transaction!.objectStore('outbox')
+        // v3: all of it once more (the server keeps each once): a server that refused a whole batch for one entry in it
+        // had it given up, and lost
         if (ev.oldVersion >= 1) {
           const tx = req.transaction!
+          out.clear()
           const each = (store: string, entry: (key: IDBValidKey) => OutboxEntry) => {
             tx.objectStore(store).openKeyCursor().onsuccess = (e) => {
               const c = (e.target as IDBRequest<IDBCursor | null>).result
@@ -321,16 +324,32 @@ export async function diaryOutbox(max = 500): Promise<DiaryBatch> {
         const found = new Map<OutboxEntry, any>()
         let left = entries.length
         if (!left) { resolve(batch); return }
-        // every record asked at once, in this same transaction
+        // every record asked at once, in this same transaction (one that cannot be asked, e.g. without its key, is
+        // left out: the batch must end, or nothing would ever be sent again)
+        const done = () => { if (--left === 0) { take(entries, (e) => found.get(e)); resolve(batch) } }
         for (const x of entries) {
-          const req = x.t === 'play' ? tx.objectStore('plays').get(x.id) : x.t === 'event' ? tx.objectStore('events').get(x.id) : tx.objectStore('songs').get(x.key)
-          const done = () => { if (--left === 0) { take(entries, (e) => found.get(e)); resolve(batch) } }
-          req.onsuccess = () => { found.set(x, req.result); done() }
-          req.onerror = done
+          try {
+            const req = x.t === 'play' ? tx.objectStore('plays').get(x.id) : x.t === 'event' ? tx.objectStore('events').get(x.id) : tx.objectStore('songs').get(x.key)
+            req.onsuccess = () => { found.set(x, req.result); done() }
+            req.onerror = (e) => { e.preventDefault(); done() }
+          } catch (_) { done() }
         }
       }
       values.onerror = () => resolve(batch)
+      tx.onabort = () => resolve(batch)
     } catch (_) { resolve(batch) }
+  })
+}
+/** How much is waiting to go to the server. */
+export async function diaryPending(): Promise<number> {
+  const d = await open()
+  if (!d) return diaryMemory.outbox.length
+  return new Promise((resolve) => {
+    try {
+      const req = d.transaction('outbox', 'readonly').objectStore('outbox').count()
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => resolve(0)
+    } catch (_) { resolve(0) }
   })
 }
 /** The server has them: out of the outbox. */

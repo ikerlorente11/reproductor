@@ -50,8 +50,14 @@ assert.equal((await diaryOutbox()).keys.length, batch.keys.length - 2)
 // ---- sending: to the server a batch at a time; what fails waits; after each write, a moment later ----
 const got: any[] = []
 let failing = 0
+/** the most entries the server takes at once (more: 413, as a proxy that limits the size) */
+let most = Infinity
 const server = {
-  async putDiary(body: any) { if (failing) { const e: any = new Error('x'); e.status = failing; throw e } got.push(body); return { new: 1 } },
+  async putDiary(body: any) {
+    if (body.plays.length + body.events.length + body.songs.length > most) failing = 413
+    if (failing) { const e: any = new Error('x'); const s = failing; if (s === 413) failing = 0; e.status = s; throw e }
+    got.push(body); return { new: 1 }
+  },
   async diaryYears() { return [2026, 2024] },
   async diary(): Promise<RemoteDiary> { return remote }
 } as unknown as Api
@@ -70,6 +76,14 @@ failing = 400
 await sendDiary()
 assert.equal(diaryMemory.outbox.length, 0)
 failing = 0
+// too big at once: in smaller batches, nothing let go
+for (let i = 0; i < 6; i++) await logEvent('search', { text: `busca ${i}`, at: new Date(2025, 2, 6).getTime() + i })
+most = 2
+got.length = 0
+await sendDiary()
+assert.equal(diaryMemory.outbox.length, 0)
+assert.deepEqual(got.flatMap((b) => b.events.map((e: any) => e.text)), ['busca 0', 'busca 1', 'busca 2', 'busca 3', 'busca 4', 'busca 5'])
+most = Infinity
 assert.deepEqual(await remoteYears(), [2026, 2024])
 
 // ---- a year with every device's: what came back of this one, once; the others', joined ----

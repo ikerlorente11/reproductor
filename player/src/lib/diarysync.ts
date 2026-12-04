@@ -7,9 +7,9 @@
  * `pocket:…`) are named there with the device too: two phones number their songs alike. On another device they play
  * from YouTube Music, where the app can.
  */
-import { ref } from 'vue'
+import { reactive, ref } from 'vue'
 import type { Api, RemoteDiary } from './api.ts'
-import { diaryOutbox, diarySent, mergeSong, onDiaryWrite, type DiaryBatch, type DiaryEvent, type DiarySong, type DiaryYear, type Listen } from './diary.ts'
+import { diaryOutbox, diaryPending, diarySent, mergeSong, onDiaryWrite, type DiaryBatch, type DiaryEvent, type DiarySong, type DiaryYear, type Listen } from './diary.ts'
 
 const MARK = '@@'
 const own = (key: string) => key.startsWith('dev:') || key.startsWith('pocket:')
@@ -28,10 +28,12 @@ const localPicture = (url: string | null) => !!url && !/^https?:\/\/(?!(127\.0\.
  *  device can show. */
 export function toServer(b: Pick<DiaryBatch, 'plays' | 'events' | 'songs'>, device: string) {
   const up = (k: string) => keyUp(k, device)
+  // what has no key (an old history's song without one) cannot be kept: left out, not the batch with it
+  const keyed = <T extends { key?: unknown }>(x: T | null | undefined): x is T & { key: string } => !!x && typeof x.key === 'string' && !!x.key
   return {
-    plays: b.plays.map((p) => ({ ...p, id: idWith(p.id, up), key: up(p.key) })),
-    events: b.events.map(({ id, ...e }) => ({ ...e, uid: `${device}:${id}`, ...(e.key ? { key: up(e.key) } : {}) })),
-    songs: b.songs.map((s) => ({ ...s, key: up(s.key), first: Number.isFinite(s.first) ? s.first : null, cover: localPicture(s.cover) ? null : s.cover }))
+    plays: b.plays.filter(keyed).filter((p) => typeof p.id === 'string').map((p) => ({ ...p, id: idWith(p.id, up), key: up(p.key) })),
+    events: b.events.filter(Boolean).map(({ id, ...e }) => ({ ...e, uid: `${device}:${id}`, ...(typeof e.key === 'string' && e.key ? { key: up(e.key) } : {}) })),
+    songs: b.songs.filter(keyed).map((s) => ({ ...s, key: up(s.key), first: Number.isFinite(s.first) ? s.first : null, cover: localPicture(s.cover) ? null : s.cover }))
   }
 }
 
@@ -76,7 +78,12 @@ let sending: Promise<void> | null = null
 const stops: (() => void)[] = []
 /** sharing the diary now (a server connected) */
 export const diaryShared = ref(false)
+/** How the sending goes, to tell it (Ajustes): what is still to go, when it last went, and why not if it failed. */
+export const diaryState = reactive({ pending: null as number | null, sent: 0, error: '' })
 const BATCH = 500
+/** a step that takes this long is taken for stuck: the sending ends, and is tried again later */
+const STUCK = 60_000
+const inTime = <T>(p: Promise<T>, what: string) => Promise.race([p, new Promise<never>((_, no) => setTimeout(() => no(new Error(`${what}: no responde`)), STUCK))])
 
 /** What is in the outbox, to the server (a batch at a time); what fails goes again later. */
 export function sendDiary(): Promise<void> {
@@ -85,19 +92,25 @@ export function sendDiary(): Promise<void> {
   const server = api
   const me = device
   sending = (async () => {
+    let size = BATCH
     for (;;) {
-      const batch = await diaryOutbox(BATCH)
-      if (!batch.keys.length) return
+      const batch = await inTime(diaryOutbox(size), 'Leer lo pendiente')
+      if (!batch.keys.length) { diaryState.error = ''; return }
       try {
-        await server.putDiary(toServer(batch, me))
+        await inTime(server.putDiary(toServer(batch, me)), 'El servidor')
       } catch (err: any) {
+        // too big to send at once: in smaller batches (one alone that is too big is let go)
+        if (err?.status === 413 && size > 1) { size = Math.ceil(size / 4); continue }
         // what the server will never take (it would stop the rest for good) is let go; the rest waits
-        if (![400, 413, 422].includes(err?.status)) return
+        if (![400, 413, 422].includes(err?.status)) throw err
       }
       await diarySent(batch.keys)
-      if (batch.keys.length < BATCH || api !== server) return
+      diaryState.sent = Date.now()
+      diaryState.error = ''
+      if (batch.keys.length < size || api !== server) return
     }
-  })().catch(() => {}).finally(() => { sending = null })
+  })().catch((err: any) => { diaryState.error = `${err?.status ? `${err.status} ` : ''}${err?.message || err}`.slice(0, 200) })
+    .finally(async () => { sending = null; diaryState.pending = await diaryPending().catch(() => null) })
   return sending
 }
 function soon(ms = 5000) {

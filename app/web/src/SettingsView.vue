@@ -45,6 +45,7 @@
         <template v-if="server">
           <p>Conectado a <strong>{{ server.name || server.url }}</strong> como <strong>{{ server.username }}</strong>.</p>
           <p class="rp-muted rp-small">Ves la música de tu nube, lo que descargas va a ella y este teléfono es uno más de tus dispositivos.</p>
+          <p v-if="diaryShared" class="rp-muted rp-small">{{ diaryWords }}</p>
           <div class="ra-actions"><button class="rp-btn" :disabled="busy" @click="leave">Desconectar</button></div>
         </template>
         <form v-else class="ra-form" @submit.prevent="join">
@@ -146,10 +147,20 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { EqualizerPanel, LibrariesSettings, PlaybackSettings, SettingsMenu, SoundSettings, playbackSummary, ask, eqSummary, soundSummary, type DeviceLibrary, type RemoteLibraries } from 'reproductor-player'
+import { EqualizerPanel, LibrariesSettings, PlaybackSettings, SettingsMenu, SoundSettings, playbackSummary, ask, diaryShared, diaryState, eqSummary, soundSummary, type DeviceLibrary, type RemoteLibraries } from 'reproductor-player'
 import { tellApp } from './lib/host'
 import { theme, type Theme } from './lib/theme'
 import type { Connection } from './lib/server'
+
+/** «Tu banda sonora» counts every device: how this one's diary goes to the server */
+const diaryWords = computed(() => {
+  const { pending, sent, error } = diaryState
+  const when = sent ? `; lo último, a las ${new Date(sent).toLocaleTimeString('es', { hour: '2-digit', minute: '2-digit' })}` : ''
+  if (error) return `«Tu banda sonora»: quedan ${pending ?? 'algunas'} cosas por enviar a tu servidor (${error})${when}.`
+  if (pending === null) return '«Tu banda sonora»: comprobando si lo que escuchas aquí está en tu servidor…'
+  if (pending) return `«Tu banda sonora»: enviando lo que escuchas a tu servidor (quedan ${pending})${when}.`
+  return `«Tu banda sonora»: lo que escuchas aquí ya está en tu servidor${when}.`
+})
 
 const props = defineProps<{
   device: DeviceLibrary
