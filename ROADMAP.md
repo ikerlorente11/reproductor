@@ -109,6 +109,10 @@ En orden: cada bloque se apoya en los anteriores; dentro de cada uno, de lo más
   pestañas (Todo, Artistas…) solo con algo escrito, en una fila que se desliza. «Recientes» (al tocar la caja) con lo que
   buscaste y lo que abriste desde los resultados (en este dispositivo), cada uno con su ✕. «Buscar» vuelve a tu última búsqueda con
   sus resultados en vez de a una caja vacía.
+- [x] **Carátula de las listas** (`ListCover.vue`, `listcover.ts`): sin carátula propia, una mezcla de cuatro de lo que
+  tienen (al azar, la misma todo el día, fuera y dentro); con dos o tres, en cruz. Se les puede poner una (la imagen
+  recortada en cuadrado, JPEG pequeño): en las del servidor se guarda allí (`PUT /api/playlists/{id}/cover`, que la
+  manda en la lista de listas junto a `covers`), en las del teléfono, en el teléfono.
 
 ## 5. Tu banda sonora (resumen de fin de año)
 
@@ -140,4 +144,6 @@ En orden: cada bloque se apoya en los anteriores; dentro de cada uno, de lo más
   cada escucha una vez. Las canciones que solo tiene un dispositivo viajan con su nombre (`dev:42@@<dispositivo>`: dos
   móviles numeran igual) y en los demás suenan desde YouTube Music. Sin servidor, cada uno el suyo. Hace también de copia:
   borrar los datos de la app ya no pierde lo enviado.
+- [x] **Volumen y pantalla grande**: el resumen tiene su barra de volumen (también ↑/↓), que se recuerda; en una
+  pantalla ancha (escritorio, web) cada tarjeta se reparte en dos mitades, el texto a un lado y lo que enseña al otro.
 - [ ] **Botón de «Me gusta»** en el reproductor: el diario lo apunta, pero hoy solo se puede quitar desde su lista.

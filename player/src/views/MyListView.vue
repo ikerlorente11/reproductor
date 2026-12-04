@@ -3,7 +3,11 @@
     <p v-if="kind === 'list' && !list" class="rp-muted">Esta lista ya no existe.</p>
     <template v-else>
       <header class="rp-hero">
-        <span class="rp-hero-pic rp-cover-none rp-hero-mine"><i :class="['rp-i', icon]" aria-hidden="true"></i></span>
+        <button v-if="list" class="rp-hero-cover" :title="list.cover ? 'Cambiar la carátula' : 'Poner una carátula'" @click="chooseCover">
+          <ListCover class="rp-hero-pic" :picture="list.cover" :covers="coversOf(list.songs)" :seed="`list:${list.id}`" />
+          <span class="rp-hero-cover-edit"><i class="rp-i rp-i-edit" aria-hidden="true"></i>{{ list.cover ? 'Cambiar la carátula' : 'Poner una carátula' }}</span>
+        </button>
+        <span v-else class="rp-hero-pic rp-cover-none rp-hero-mine"><i :class="['rp-i', icon]" aria-hidden="true"></i></span>
         <div class="rp-hero-text">
           <span class="rp-muted rp-small">{{ kind === 'list' ? 'Lista' : 'Tu música' }}</span>
           <form v-if="renaming" @submit.prevent="rename"><input ref="nameInput" v-model="newName" class="rp-input rp-h1" maxlength="120" @keydown.esc="renaming = false" @blur="rename" /></form>
@@ -12,7 +16,10 @@
           <div class="rp-hero-actions">
             <button class="rp-btn rp-primary rp-round-btn" :disabled="!songs.length" title="Reproducir" @click="play(songs, null, false)"><i class="rp-i rp-i-play" aria-hidden="true"></i></button>
             <button class="rp-act" :disabled="!songs.length" title="Aleatorio" aria-label="Reproducir en orden aleatorio" @click="play(songs, null, true)"><i class="rp-i rp-i-shuffle" aria-hidden="true"></i></button>
-            <ActionMenu v-if="kind === 'list'" :items="[{ label: 'Cambiar nombre', icon: 'rp-i-edit', run: startRename }, 'sep',
+            <ActionMenu v-if="kind === 'list'" :items="[{ label: 'Cambiar nombre', icon: 'rp-i-edit', run: startRename },
+                                                     { label: list?.cover ? 'Cambiar la carátula' : 'Poner una carátula', icon: 'rp-i-album', run: chooseCover },
+                                                     { label: 'Quitar la carátula', note: 'Vuelve a mostrar una mezcla de sus canciones.', icon: 'rp-i-close', if: !!list?.cover,
+                                                       run: () => { setListCover(id!, null); notify('Carátula quitada: se ve una mezcla de sus canciones.') } }, 'sep',
                                                      { label: 'Borrar la lista', icon: 'rp-i-delete', danger: true, run: remove }]" />
           </div>
         </div>
@@ -28,10 +35,12 @@
 import { computed, nextTick, ref } from 'vue'
 import { ask } from '../lib/ask'
 import type { Song } from '../lib/library'
-import { deleteList, listById, mine, recentSongs, removeFromList, renameList, toggleLike } from '../lib/mine'
+import { coversOf, pickPicture } from '../lib/listcover'
+import { deleteList, listById, mine, recentSongs, removeFromList, renameList, setListCover, toggleLike } from '../lib/mine'
 import { play } from '../lib/player'
 import { useStore } from '../lib/store'
 import ActionMenu from './ActionMenu.vue'
+import ListCover from './ListCover.vue'
 import SongList from './SongList.vue'
 
 /** Your songs: the ones you like, the ones you listened to lately, or one of your playlists. */
@@ -65,6 +74,14 @@ function startRename() {
 function rename() {
   if (props.id && renaming.value) renameList(props.id, newName.value)
   renaming.value = false
+}
+/** its own picture: chosen from the device's images (made square and small) */
+async function chooseCover() {
+  if (!props.id) return
+  try {
+    const picture = await pickPicture()
+    if (picture) { setListCover(props.id, picture); notify('Carátula puesta.') }
+  } catch (err: any) { notify(err?.message || String(err), true) }
 }
 async function remove() {
   if (!props.id || !(await ask(`¿Borrar la lista «${list.value?.name}»? Las canciones no se tocan.`, 'Borrar', true))) return

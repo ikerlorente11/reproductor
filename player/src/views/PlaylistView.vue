@@ -4,11 +4,10 @@
     <p v-else-if="!pl" class="rp-muted"><span class="rp-spin"></span> Cargando la lista…</p>
     <template v-else>
       <header class="rp-hero">
-        <div class="rp-hero-pic rp-mosaic">
-          <template v-if="covers.length >= 4"><img v-for="c in covers.slice(0, 4)" :key="c" :src="c" alt="" /></template>
-          <img v-else-if="covers.length" :src="covers[0]" alt="" class="rp-mosaic-one" />
-          <span v-else class="rp-cover-none"><i class="rp-i rp-i-playlist" aria-hidden="true"></i></span>
-        </div>
+        <button class="rp-hero-cover" :disabled="coverBusy" :title="pl.cover ? 'Cambiar la carátula' : 'Poner una carátula'" @click="chooseCover">
+          <ListCover class="rp-hero-pic" :picture="pl.cover" :covers="covers" :seed="`playlist:${pl.id}`" />
+          <span class="rp-hero-cover-edit"><span v-if="coverBusy" class="rp-spin"></span><i v-else class="rp-i rp-i-edit" aria-hidden="true"></i>{{ pl.cover ? 'Cambiar la carátula' : 'Poner una carátula' }}</span>
+        </button>
         <div class="rp-hero-text">
           <span class="rp-muted rp-small">Lista</span>
           <form v-if="renaming" class="rp-rename" @submit.prevent="rename">
@@ -131,6 +130,8 @@
 
 <script setup lang="ts">
 import ActionMenu, { type MenuAction } from './ActionMenu.vue'
+import ListCover from './ListCover.vue'
+import { coversOf, pickPicture } from '../lib/listcover'
 import OfflineButton, { keepList } from './OfflineButton.vue'
 import PlaceMark, { usePlaces } from './PlaceMark.vue'
 import PlaceLegend from './PlaceLegend.vue'
@@ -189,13 +190,30 @@ const menu = computed<(MenuAction | 'sep')[]>(() => {
     { label: `Guardar en ${here}`, note: `Guarda una copia de lo que ya está en ${where}, y de lo que se añada, para escucharlo sin conexión.`, icon: 'rp-i-save', if: !!offline && cloudPaths.value.length > 0,
       checked: !!offline?.isKept(id), run: () => keepList(offline!, id, cloudPaths.value, !offline!.isKept(id), notify, here) },
     { label: 'Cambiar nombre', icon: 'rp-i-edit', run: startRename },
+    { label: pl.value?.cover ? 'Cambiar la carátula' : 'Poner una carátula', icon: 'rp-i-album', run: chooseCover },
+    { label: 'Quitar la carátula', note: 'Vuelve a mostrar una mezcla de lo que tiene.', icon: 'rp-i-close', if: !!pl.value?.cover, run: () => setCover(null) },
     'sep',
     { label: 'Borrar lista', icon: 'rp-i-delete', danger: true, run: () => { askDelete.value = true } }
   ]
 })
 const total = computed(() => (pl.value?.songs || []).reduce((n, s) => n + (s.duration || 0), 0))
 const files = computed(() => pl.value?.file_entries || 0)
-const covers = computed(() => [...new Set((pl.value?.entries || []).map((e) => e.cover).filter(Boolean) as string[])])
+/** what it has, for a mix (the server's own order: the same as outside); an older server, of the entries */
+const covers = computed(() => pl.value?.covers || coversOf(pl.value?.entries || []))
+/** its own picture: chosen from the device's images (made square and small), or taken away */
+const coverBusy = ref(false)
+async function chooseCover() {
+  try {
+    const picture = await pickPicture()
+    if (picture) await setCover(picture)
+  } catch (err: any) { notify(err?.message || String(err), true) }
+}
+async function setCover(picture: string | null) {
+  coverBusy.value = true
+  try {
+    await act(() => api.setPlaylistCover(props.id, picture), picture ? 'Carátula puesta.' : 'Carátula quitada: se ve una mezcla de lo que tiene.')
+  } finally { coverBusy.value = false }
+}
 const fmtLength = (s: number) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.round((s % 3600) / 60)} min` : `${Math.round(s / 60)} min`)
 
 /** The list as it was last time shows at once (also without connection); the server's answer replaces it. */

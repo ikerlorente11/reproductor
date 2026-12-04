@@ -10,9 +10,14 @@
       <div class="ys-top">
         <span class="ys-tag">{{ demo ? `Ejemplo · ${year}` : year }}</span>
         <span class="rp-grow"></span>
-        <button v-if="started && nowSong" class="ys-round" :aria-label="muted ? 'Activar el sonido' : 'Silenciar'" @click.stop="toggleMute">
-          <i :class="['rp-i', muted ? 'rp-i-volume-mute' : 'rp-i-volume']" aria-hidden="true"></i>
-        </button>
+        <!-- the volume of the songs it plays: silenced at a touch, or as loud as one likes -->
+        <div v-if="started && nowSong" class="ys-vol" @pointerdown.stop @pointerup.stop>
+          <button class="ys-round" :aria-label="silent ? 'Activar el sonido' : 'Silenciar'" @click.stop="toggleMute">
+            <i :class="['rp-i', silent ? 'rp-i-volume-mute' : 'rp-i-volume']" aria-hidden="true"></i>
+          </button>
+          <input class="ys-vol-range" type="range" min="0" max="1" step="0.05" :value="silent ? 0 : volume" aria-label="Volumen"
+                 :style="{ '--v': silent ? 0 : volume }" @input="setVolume(Number(($event.target as HTMLInputElement).value))" @click.stop />
+        </div>
         <button class="ys-round" aria-label="Cerrar" @click.stop="close"><i class="rp-i rp-i-close" aria-hidden="true"></i></button>
       </div>
 
@@ -23,7 +28,7 @@
       </div>
       <div v-else-if="!slides.length" class="ys-slide ys-center">
         <p class="ys-big ys-in">Aún no hay nada que contar</p>
-        <p class="ys-line ys-in" style="--d: .3s">En {{ year }} no sonó música en este dispositivo. Escucha algo y el año que viene tendrás el tuyo.</p>
+        <p class="ys-line ys-in" style="--d: .3s">En {{ year }} no sonó música. Escucha algo y el año que viene tendrás el tuyo.</p>
       </div>
 
       <template v-else>
@@ -38,7 +43,7 @@
             <h1 class="ys-giant ys-in" style="--d: .5s">Tu banda sonora<br />{{ year }}</h1>
             <p class="ys-line ys-in" style="--d: .8s">{{ demo ? 'Un año de ejemplo, con datos inventados y tus canciones.' : 'Todo lo que sonó este año, contado a tu manera.' }}</p>
             <button class="ys-cta ys-in" style="--d: 1.1s" @click.stop="start"><i class="rp-i rp-i-play" aria-hidden="true"></i> Empezar</button>
-            <p class="ys-hint ys-in" style="--d: 1.4s">Toca a la derecha para avanzar y a la izquierda para volver. Sin prisa: cada una espera a que sigas.</p>
+            <p class="ys-hint ys-in" style="--d: 1.4s">{{ withMouse ? 'Haz clic a la derecha o usa → para avanzar; a la izquierda o ← para volver. ↑ y ↓, el volumen.' : 'Toca a la derecha para avanzar y a la izquierda para volver.' }} Sin prisa: cada una espera a que sigas.</p>
           </div>
 
           <!-- ---- how much ---- -->
@@ -489,7 +494,10 @@ function up(e: PointerEvent) {
   else if (!atEnd.value) next()
 }
 function key(e: KeyboardEvent) {
+  // the volume's bar takes its own arrows
+  if ((e.target as HTMLElement | null)?.closest?.('input')) { if (e.key === 'Escape') close(); return }
   if (e.key === 'Escape') close()
+  else if (started.value && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) { e.preventDefault(); setVolume(volume.value + (e.key === 'ArrowUp' ? 0.1 : -0.1)) }
   else if (!started.value) { if (e.key === 'Enter' || e.key === ' ') start() }
   else if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); next() }
   else if (e.key === 'ArrowLeft') prev()
@@ -503,19 +511,27 @@ let now: Ready | null = null
 const nowSong = ref<DiarySong | null>(null)
 const sounding = ref(false)
 const muted = ref(false)
+/** a mouse (a computer): the hint speaks of clicks and keys */
+const withMouse = typeof matchMedia !== 'undefined' && matchMedia('(pointer: fine)').matches
+const VOLUME = 'reproductor.year.volume'
+/** the songs' volume (0-1), kept for the next time */
+const volume = ref((() => { try { const v = Number(localStorage.getItem(VOLUME) ?? 1); return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 1 } catch (_) { return 1 } })())
+const silent = computed(() => muted.value || volume.value === 0)
 let wasPlaying = false
 let singing = 0
 let gone = false
 function pauseMain() {
   if (player.playing) { wasPlaying = true; pausePlayer() }
 }
-function fade(el: HTMLAudioElement, to: number, ms = 600): Promise<void> {
+/** `to`: a volume, or the volume chosen (as it is at each moment: moved while it fades in, it follows) */
+function fade(el: HTMLAudioElement, to: number | (() => number), ms = 600): Promise<void> {
   return new Promise((resolve) => {
     const from = el.volume
     const t0 = performance.now()
     const step = () => {
       const t = Math.min(1, (performance.now() - t0) / ms)
-      try { el.volume = Math.max(0, Math.min(1, from + (to - from) * t)) } catch (_) {}
+      const end = typeof to === 'function' ? to() : to
+      try { el.volume = Math.max(0, Math.min(1, from + (end - from) * t)) } catch (_) {}
       if (t < 1) requestAnimationFrame(step); else resolve()
     }
     step()
@@ -572,7 +588,7 @@ async function sing(d: DiarySong | null | undefined, asked = false) {
   sounding.value = true
   pauseMain()
   if (old && old !== r) fade(old.el, 0, 500).then(() => { if (now !== old) old.el.pause() })
-  fade(r.el, 1, 900)
+  fade(r.el, () => volume.value, 900)
 }
 const songFor = (id: SlideId): DiarySong | null | undefined => {
   const x = told.value?.summary
@@ -619,7 +635,18 @@ watch(current, (id) => {
   const at = ({ topArtist: 1500, topSong: 900, personality: 700, final: 300 } as Partial<Record<SlideId, number>>)[id]
   if (at !== undefined) setTimeout(() => { if (current.value === id) { confetti(); vibrate([0, 30, 60, 30]) } }, at)
 })
-function toggleMute() { muted.value = !muted.value; for (const r of readies.values()) r.el.muted = muted.value }
+function toggleMute() {
+  // silenced by the bar at 0: the sound comes back at a middle volume
+  if (!muted.value && volume.value === 0) { setVolume(0.6); return }
+  muted.value = !muted.value
+  for (const r of readies.values()) r.el.muted = muted.value
+}
+function setVolume(v: number) {
+  volume.value = Math.round(Math.min(1, Math.max(0, v)) * 100) / 100
+  try { localStorage.setItem(VOLUME, String(volume.value)) } catch (_) {}
+  if (volume.value > 0 && muted.value) { muted.value = false; for (const r of readies.values()) r.el.muted = false }
+  if (now) try { now.el.volume = volume.value } catch (_) {}
+}
 
 // ---- confetti ----
 const confettiEl = ref<HTMLCanvasElement | null>(null)

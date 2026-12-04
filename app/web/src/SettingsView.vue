@@ -79,6 +79,7 @@
           <li>Con el servidor conectado, junta lo que escuchas en todos tus dispositivos: el móvil, el ordenador y la web.</li>
           <li>Apunta lo que escuchas también con la pantalla apagada, y avisa el 1 de diciembre cuando tu resumen está listo.</li>
           <li>El widget muestra por dónde va la canción y cuánto dura.</li>
+          <li>Las listas sin carátula muestran una mezcla de las de sus canciones, y puedes ponerles una tuya: toca la carátula de la lista o «⋯ › Poner una carátula».</li>
         </ul>
         <h3 class="ra-news-h">Novedades de la 0.5.2</h3>
         <ul class="ra-news">

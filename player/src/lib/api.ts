@@ -239,6 +239,9 @@ export interface PlaylistSummary {
   nd_error: string | null
   /** its «Descargar»: what it has is downloaded (else it is only listened to, what is not here from YouTube Music) */
   download?: boolean
+  /** a picture of its own (a data: URL), else `covers`: some of what it has, for a mix (ListCover) */
+  cover?: string | null
+  covers?: string[]
 }
 
 export interface PlaylistEntry {
@@ -536,6 +539,10 @@ export class Api {
       .then(logged('list', (l) => ({ item: `playlist:${l?.id}`, text: l?.name || name })))
   }
   renamePlaylist(id: number, name: string) { return this.call<Playlist>(`/api/playlists/${id}`, { method: 'PUT', body: JSON.stringify({ name }) }) }
+  /** its own picture (`null`: none, a mix of what it has) */
+  setPlaylistCover(id: number, cover: string | null) {
+    return this.call<Playlist>(`/api/playlists/${id}/cover`, { method: 'PUT', body: JSON.stringify({ cover }) })
+  }
   deletePlaylist(id: number) { return this.call<{ removed: number }>(`/api/playlists/${id}`, { method: 'DELETE' }) }
   /** A list's «Descargar»: on, what it has is downloaded (and what comes into it); off, it is only listened to. */
   setPlaylistDownload(id: number, on: boolean) {

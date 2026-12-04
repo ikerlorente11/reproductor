@@ -12,7 +12,9 @@ import type { View } from './views.ts'
 export { queryFromView, viewFromQuery, type View } from './views.ts'
 
 /** A thing of the library (a list, an artist, a folder) as the sidebar and «Tu biblioteca» show it: it leads to `view`. */
-export interface LibraryEntry { key: string; name: string; note?: string; picture?: string | null; view: View; device?: boolean; title?: string }
+/** `covers` and `seed`: a list without a picture of its own shows a mix of these (ListCover) */
+export interface LibraryEntry { key: string; name: string; note?: string; picture?: string | null; view: View; device?: boolean; title?: string
+  covers?: string[]; seed?: string }
 
 /** The desktop's mini player (MiniPlayer): its window made a card, always on top and anywhere on the screen, and back;
  *  `compact`: the card shrunk to a bar (as the phone's widget), kept for the next times. Only an app that can do it with

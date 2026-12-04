@@ -3,10 +3,9 @@
     <h2 class="rp-h2">Lo que más escuchas</h2>
     <div class="rp-grid rp-favs">
       <article v-for="f in items" :key="f.key" :class="['rp-card', 'rp-card-link', { 'rp-fav-artist': f.kind === 'artist' }]">
-        <div :class="['rp-cover', { 'rp-mosaic': !f.picture && f.covers.length >= 4 }]" @click="go(f.view)">
-          <img v-if="f.picture" :src="f.picture" alt="" loading="lazy" />
-          <template v-else-if="f.covers.length >= 4"><img v-for="c in f.covers.slice(0, 4)" :key="c" :src="c" alt="" loading="lazy" /></template>
-          <img v-else-if="f.covers.length" :src="f.covers[0]" alt="" loading="lazy" />
+        <div class="rp-cover" @click="go(f.view)">
+          <ListCover v-if="f.kind === 'list'" :picture="f.picture" :covers="f.covers" :seed="f.seed" :icon="f.icon" />
+          <img v-else-if="f.picture" :src="f.picture" alt="" loading="lazy" />
           <span v-else class="rp-cover-none"><i :class="['rp-i', f.icon]" aria-hidden="true"></i></span>
           <button v-if="f.playable" class="rp-cover-play" :title="`Reproducir «${f.name}»`" :disabled="starting === f.key" @click.stop="start(f)">
             <span v-if="starting === f.key" class="rp-spin"></span><i v-else class="rp-i rp-i-play" aria-hidden="true"></i>
@@ -27,6 +26,7 @@ import { mine, topFavorites, type Favorite } from '../lib/mine'
 import { isPhone } from '../lib/phone'
 import { playAll } from '../lib/sources'
 import { queryFromView, useStore, type LibraryEntry, type View } from '../lib/store'
+import ListCover from './ListCover.vue'
 
 /**
  * Inicio's «Lo que más escuchas»: the lists and artists listened to most lately (mine.ts counts them), big, with
@@ -34,7 +34,7 @@ import { queryFromView, useStore, type LibraryEntry, type View } from '../lib/st
  */
 const { api, server, device, library, go, notify, files } = useStore()
 
-interface Card extends Favorite { picture: string | null; note: string; icon: string; playable: boolean }
+interface Card extends Favorite { picture: string | null; note: string; icon: string; playable: boolean; seed: string }
 const viewKey = (v: View) => JSON.stringify(queryFromView(v))
 
 const items = computed<Card[]>(() => {
@@ -48,12 +48,15 @@ const items = computed<Card[]>(() => {
         : lists.get(viewKey(f.view))
       if (!entry) continue   // deleted (or of a server not connected now)
       const note = (entry.note || '').replace(/ · (en|lista de) (este|esta) [^·]+$/, '')
-      out.push({ ...f, name: entry.name, picture: null, icon: f.key === 'likes' ? 'rp-i-heart-fill' : 'rp-i-playlist', note: note ? `Lista · ${note}` : 'Lista', playable: true })
+      // its own picture, else a mix of what it has (as in the library; else of what was played of it)
+      const own = 'picture' in entry ? entry : null
+      out.push({ ...f, name: entry.name, picture: own?.picture || null, covers: own?.covers?.length ? own.covers : f.covers, seed: own?.seed || f.key,
+                 icon: f.key === 'likes' ? 'rp-i-heart-fill' : 'rp-i-playlist', note: note ? `Lista · ${note}` : 'Lista', playable: true })
     } else {
       if (f.view.v === 'artist' && !server) continue
       if (f.view.v === 'lartist' && !device) continue
       const entry = artists.get(viewKey(f.view))
-      out.push({ ...f, name: entry?.name || f.name, picture: entry?.picture || null, icon: 'rp-i-artist', note: 'Artista', playable: f.view.v !== 'search' })
+      out.push({ ...f, name: entry?.name || f.name, picture: entry?.picture || null, icon: 'rp-i-artist', note: 'Artista', playable: f.view.v !== 'search', seed: f.key })
     }
     if (out.length >= (isPhone.value ? 6 : 12)) break
   }

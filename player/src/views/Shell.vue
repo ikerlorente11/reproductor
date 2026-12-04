@@ -113,8 +113,7 @@
         <ul v-else class="rp-artists">
           <li v-for="p in shownLists" :key="p.key">
             <a href="#" :class="{ on: isHere(p.view) }" @click.prevent="go(p.view)">
-              <img v-if="p.picture" :src="p.picture" alt="" class="rp-avatar rp-avatar-song" loading="lazy" />
-              <span v-else class="rp-avatar rp-avatar-folder"><i class="rp-i rp-i-playlist" aria-hidden="true"></i></span>
+              <ListCover class="rp-avatar rp-avatar-song" :picture="p.picture" :covers="p.covers" :seed="p.seed || p.key" />
               <span class="rp-aname">
                 <span class="rp-ellipsis">{{ p.name }}</span>
                 <small class="rp-muted rp-ellipsis">{{ p.note }}</small>
@@ -239,6 +238,7 @@ import type { LocalEngine } from '../lib/engine'
 import type { Offline } from '../lib/offline'
 import { Memo } from '../lib/memo'
 import { createList, mine } from '../lib/mine'
+import { coversOf } from '../lib/listcover'
 import { Soundlift, soundliftState } from '../lib/soundlift'
 import { isAudioName, isBusy, libraryArtists, releaseSongs, type Song } from '../lib/library'
 import { nowPlaying, play, setLocalizer, setRadio, setResolver, setSourceOf } from '../lib/player'
@@ -272,6 +272,7 @@ import DeviceFolderView from './DeviceFolderView.vue'
 import DeviceHomeView from './DeviceHomeView.vue'
 import DeviceSearchView from './DeviceSearchView.vue'
 import MyListView from './MyListView.vue'
+import ListCover from './ListCover.vue'
 import LibraryPage from './LibraryPage.vue'
 import YearStory from './YearStory.vue'
 import YearsView from './YearsView.vue'
@@ -440,11 +441,11 @@ const albums = computed<Entry[]>(() => (server
   : []))
 /** The server's playlists and the ones of this device; and the Deezer playlists saved. */
 const lists = computed<Entry[]>(() => [
-  ...state.playlists.map((p) => ({ key: `p${p.id}`, name: p.name, view: { v: 'playlist', id: p.id } as View,
+  ...state.playlists.map((p) => ({ key: `p${p.id}`, name: p.name, view: { v: 'playlist', id: p.id } as View, picture: p.cover, covers: p.covers, seed: `playlist:${p.id}`,
                                   note: `${p.items} ${p.items === 1 ? 'elemento' : 'elementos'}${p.download ? ` · se descarga en ${where}` : ''}` })),
   // the lists kept on this device (with a server, said apart from the server's)
   ...mine.lists.map((l) => ({ key: `l${l.id}`, name: l.name, note: `${l.songs.length} ${l.songs.length === 1 ? 'canción' : 'canciones'}${server && !pocket ? ` · lista de ${here}` : ''}`,
-                              view: { v: 'llist', id: l.id } as View })),
+                              view: { v: 'llist', id: l.id } as View, picture: l.cover, covers: coversOf(l.songs), seed: `list:${l.id}` })),
   ...(server ? savedLists.value.map((l) => ({ key: `d${l.id}`, name: l.name, note: l.note || 'Lista de Deezer', picture: l.picture, view: { v: 'dzlist', id: l.id } as View })) : [])
 ])
 async function refreshPlaylists() {

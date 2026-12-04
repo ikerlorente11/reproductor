@@ -1,6 +1,6 @@
 <template>
   <!-- shrunk: a bar as the phone's widget (the song on the left, its buttons on the right, the progress at the bottom) -->
-  <div v-if="compact" class="rp-mpc" :style="{ '--rp-tint': tint || undefined }" data-tauri-drag-region @wheel.passive="wheel" @mousedown="noFocus">
+  <div v-if="compact" class="rp-mpc" :style="{ '--rp-tint': tint || undefined }" data-tauri-drag-region="deep" @wheel.passive="wheel" @mousedown="noFocus">
     <img v-if="shown.cover" :src="shown.cover" alt="" class="rp-mpc-bg" data-tauri-drag-region />
     <span class="rp-mpc-scrim" data-tauri-drag-region></span>
     <div class="rp-mpc-row" data-tauri-drag-region>
@@ -35,8 +35,9 @@
          :aria-valuenow="Math.round(view.time)" @click="seek"><i :style="{ width: fraction * 100 + '%' }"></i></div>
   </div>
 
-  <div v-else class="rp-mp" :style="{ '--rp-tint': tint || undefined }" @mousedown="noFocus">
-    <!-- a card like a trading card: dragged by its top strip (the desktop's window has no frame) -->
+  <!-- a card like a trading card, dragged from anywhere but its buttons, bars, lyrics and lists (the desktop's window has
+       no frame): those keep their clicks and their scrolling -->
+  <div v-else class="rp-mp" :style="{ '--rp-tint': tint || undefined }" data-tauri-drag-region="deep" @mousedown="noFocus">
     <div class="rp-mp-top" data-tauri-drag-region>
       <span class="rp-mp-from rp-ellipsis" data-tauri-drag-region>{{ far ? `En ${controlled?.name}` : open ? tabLabel : lyrics ? 'Letra' : 'El Reproductor' }}</span>
       <button class="rp-mp-btn" title="Encoger: una barra como el widget del móvil" @click="setCompact(true)"><i class="rp-i rp-i-down" aria-hidden="true"></i></button>
@@ -55,7 +56,7 @@
 
     <!-- the cover, or in its place what to jump to (as the phone's player does with its panels) -->
     <div class="rp-mp-art">
-      <div v-if="open" class="rp-mp-panel">
+      <div v-if="open" class="rp-mp-panel" data-tauri-drag-region="false">
         <div class="rp-mp-tabs" role="tablist">
           <button v-for="t in tabs" :key="t.key" :class="{ on: tab === t.key }" role="tab" :aria-selected="tab === t.key" @click="tab = t.key">{{ t.label }}</button>
         </div>
@@ -87,7 +88,7 @@
 
         <div v-else-if="tab === 'info'" class="rp-full-panel rp-mp-info"><SongInfoPanel @close="tab = 'queue'" @go="goFull" /></div>
       </div>
-      <div v-else-if="lyrics && !far" class="rp-mp-lyrics rp-full-lyrics"><LyricsPanel @close="lyrics = false" /></div>
+      <div v-else-if="lyrics && !far" class="rp-mp-lyrics rp-full-lyrics" data-tauri-drag-region="false"><LyricsPanel @close="lyrics = false" /></div>
       <img v-else-if="shown.cover" :src="shown.cover" alt="" class="rp-mp-cover" data-tauri-drag-region />
       <span v-else class="rp-mp-cover rp-cover-none" data-tauri-drag-region><i class="rp-i rp-i-album" aria-hidden="true"></i></span>
     </div>

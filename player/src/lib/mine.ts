@@ -15,7 +15,8 @@ const HISTORY_MAX = 500
 const FAVORITES = 'reproductor.favorites'
 
 export interface Liked { song: Song; at: number }
-export interface DeviceList { id: string; name: string; created: number; updated: number; songs: Song[] }
+/** `cover`: a picture of its own (a data: URL), else a mix of its songs' (ListCover) */
+export interface DeviceList { id: string; name: string; created: number; updated: number; songs: Song[]; cover?: string | null }
 export interface Played { song: Song; at: number }
 /** Where a queue was started from: a list (its songs count for it; any other song counts for its artist). */
 export interface PlaySource { kind: 'list'; key: string; name: string; view: View }
@@ -72,6 +73,10 @@ export const listById = (id: string) => mine.lists.find((l) => l.id === id)
 export function renameList(id: string, name: string) {
   const l = listById(id)
   if (l && name.trim()) { l.name = name.trim(); l.updated = Date.now() }
+}
+export function setListCover(id: string, cover: string | null) {
+  const l = listById(id)
+  if (l) { l.cover = cover; l.updated = Date.now() }
 }
 export function deleteList(id: string) {
   const i = mine.lists.findIndex((l) => l.id === id)

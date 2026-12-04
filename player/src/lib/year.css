@@ -274,3 +274,88 @@
 @media (prefers-reduced-motion: reduce) {
   .ys *, .rp-yearbanner, .rp-yearbanner * { animation-duration: .01ms !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
 }
+
+/* the volume: the silence button and its bar (white over the card; filled up to where it is) */
+.ys-vol { display: flex; align-items: center; gap: 2px; padding-right: 12px; border-radius: 999px; background: rgba(0, 0, 0, .22); }
+.ys-vol-range { -webkit-appearance: none; appearance: none; width: clamp(64px, 22cqw, 120px); height: 4px; border-radius: 2px; cursor: pointer; margin: 0;
+  background: linear-gradient(90deg, #fff calc(var(--v, 1) * 100%), rgba(255, 255, 255, .3) 0); touch-action: none; }
+.ys-vol-range::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+.ys-vol-range::-moz-range-thumb { width: 14px; height: 14px; border-radius: 50%; background: #fff; border: 0; }
+.ys-vol-range:focus-visible { outline: 2px solid #fff; outline-offset: 4px; }
+
+/* ---- a big screen lying down (a computer, a tablet across): the whole screen, the words on the left and what goes
+   with them (the calendar, the chart, the clock, the covers, the lists) on the right; the type by the screen's height ---- */
+@media (min-width: 1000px) and (min-aspect-ratio: 4/3) {
+  .ys-backdrop { display: none; }
+  .ys-stage { width: 100vw; height: 100dvh; border-radius: 0; box-shadow: none; }
+  .ys-blob.a { width: 70cqh; height: 70cqh; left: -10cqh; top: -20cqh; }
+  .ys-blob.b { width: 80cqh; height: 80cqh; right: -10cqh; bottom: -20cqh; }
+  .ys-bars { left: 6cqw; right: 6cqw; top: 22px; }
+  .ys-top { left: calc(6cqw - 10px); right: calc(6cqw - 10px); top: 36px; }
+  .ys-slide { padding: 100px 8cqw 90px; }
+
+  .ys-kicker { font-size: 3.2cqh; }
+  .ys-giant { font-size: 9cqh; }
+  .ys-huge { font-size: 20cqh; }
+  .ys-big { font-size: 5cqh; }
+  .ys-line { font-size: 2.6cqh; max-width: 46ch; }
+  .ys-hint { font-size: 14px; }
+  .ys-cta { font-size: 17px; padding: 15px 30px; }
+  .ys-row-text strong { font-size: 2.6cqh; }
+  .ys-row-text small { font-size: 1.9cqh; }
+  .ys-tile, .ys-tiles.many .ys-tile { padding: 2.2cqh; gap: .6cqh; border-radius: 22px; }
+  .ys-tile strong, .ys-tiles.many .ys-tile strong { font-size: 4.4cqh; }
+  .ys-tile small { font-size: 2.1cqh; }
+  .ys-emoji, .ys-tiles.many .ys-emoji { font-size: 4.6cqh; }
+  .ys-tiles, .ys-tiles.many { gap: 1.6cqh; }
+  /* a list's card: its words are its title */
+  .ys-list-slide > .ys-kicker { font-size: 6.4cqh; font-weight: 900; letter-spacing: -.035em; line-height: 1.02; }
+  .ys-songcard strong { font-size: 2.4cqh; }
+  .ys-songcard em, .ys-songcard small { font-size: 1.8cqh; }
+  .ys-chart { gap: 1cqw; }
+
+  /* two halves */
+  .ys-center:has(> :is(.ys-vinyl, .ys-chart, .ys-clock, .ys-reveal, .ys-sleeve, .ys-float, .ys-bubbles, .ys-stack, .ys-moon, .ys-badge)),
+  .ys-list-slide { position: relative; align-items: flex-start; text-align: left; padding-right: 50%; }
+  :is(.ys-center, .ys-list-slide) > :is(.ys-vinyl, .ys-chart, .ys-clock, .ys-reveal, .ys-sleeve, .ys-float, .ys-bubbles, .ys-stack, .ys-moon,
+    .ys-badge, .ys-rank, .ys-tiles) {
+    position: absolute; top: 0; bottom: 0; margin-block: auto; max-height: 100%; }
+  /* what has a size of its own, in the middle of the right half (`translate` leaves the animations' transform alone) */
+  :is(.ys-center, .ys-list-slide) > :is(.ys-vinyl, .ys-clock, .ys-reveal, .ys-sleeve, .ys-float, .ys-stack, .ys-moon, .ys-badge) { left: 75%; translate: -50% 0; }
+  /* what fills a width, the whole right half */
+  :is(.ys-center, .ys-list-slide) > :is(.ys-chart, .ys-bubbles, .ys-rank, .ys-tiles) { left: 54%; right: 0; width: auto; height: fit-content; }
+  :is(.ys-center, .ys-list-slide) > :is(.ys-reveal, .ys-sleeve, .ys-float, .ys-clock, .ys-moon) { height: fit-content; }
+  :is(.ys-center, .ys-list-slide) > .ys-chart { height: 46cqh; }
+  .ys-vinyl, .ys-badge, .ys-stack { width: 52cqh; height: 52cqh; }
+  .ys-badge { font-size: 26cqh; }
+  .ys-clock { width: 60cqh; }
+  .ys-reveal .ys-cover.big, .ys-float .ys-cover.big, .ys-sleeve .ys-cover.big { width: 50cqh; height: 50cqh; }
+  .ys-sleeve { margin-right: 0; left: 68%; }
+  .ys-record { width: 46cqh; height: 46cqh; }
+  @keyframes ys-out { from { transform: translateX(0); } to { transform: translateX(16cqh); } }
+  .ys-moon { font-size: 36cqh; left: 70%; }
+  .ys-star { font-size: 3.4cqh; }
+  .ys-stack-card { transform: rotate(calc((var(--i) - var(--n) / 2) * 7deg)) translateY(-5cqh); }
+  .ys-cal { margin-block: 3cqh 1cqh; }
+
+  /* covers, ranks and bubbles by the height too (by the width they would not fit) */
+  .ys-cover { width: 8.5cqh; height: 8.5cqh; }
+  .ys-cover-none { font-size: 4cqh; }
+  .ys-cover.big .ys-cover-none { font-size: 22cqh; }
+  .ys-rank { gap: 1.1cqh; }
+  .ys-row { padding: .8cqh 14px .8cqh .8cqh; gap: 1.6cqh; }
+  .ys-n { font-size: 4.2cqh; }
+  .ys-row-n { font-size: 1.8cqh; }
+  .ys-bubbles { gap: 1.6cqh; }
+  .ys-bubble { width: calc(var(--s) * 30cqh); height: calc(var(--s) * 30cqh); }
+  .ys-bubble strong { font-size: calc(var(--s) * 4.4cqh); }
+  .ys-bubble small { font-size: calc(var(--s) * 3cqh); }
+  .ys-bubbles { justify-content: flex-start; }
+
+  /* the end: the card to share beside its buttons */
+  .ys-final { flex-direction: row; align-items: center; justify-content: center; gap: 5cqw; }
+  .ys-final .ys-card { container-type: inline-size; width: calc(84cqh * 9 / 16); flex: none; padding: 3.4cqh; }
+  .ys-actions { flex-direction: column; align-items: stretch; }
+  .ys-actions .ys-cta { font-size: 16px; padding: 14px 24px; }
+}

@@ -44,9 +44,10 @@
     <ul class="rp-librows">
       <li v-for="e in g.rows" :key="e.kind + e.key">
         <a href="#" @click.prevent="go(e.view)">
-          <img v-if="e.picture" :src="e.picture" alt="" :class="['rp-librow-pic', { round: e.kind === 'artist' }]" loading="lazy" />
+          <ListCover v-if="e.kind === 'list'" class="rp-librow-pic" :picture="e.picture" :covers="e.covers" :seed="e.seed || e.key" />
+          <img v-else-if="e.picture" :src="e.picture" alt="" :class="['rp-librow-pic', { round: e.kind === 'artist' }]" loading="lazy" />
           <span v-else :class="['rp-librow-pic', { round: e.kind === 'artist' }]">
-            <i :class="['rp-i', e.kind === 'artist' ? 'rp-i-artist' : e.kind === 'list' ? 'rp-i-playlist' : e.device ? 'rp-i-phone' : 'rp-i-folder']" aria-hidden="true"></i>
+            <i :class="['rp-i', e.kind === 'artist' ? 'rp-i-artist' : e.device ? 'rp-i-phone' : 'rp-i-folder']" aria-hidden="true"></i>
           </span>
           <span class="rp-librow-text">
             <span class="rp-ellipsis">{{ e.name }}</span>
@@ -69,6 +70,7 @@
 import { computed, nextTick, ref } from 'vue'
 import { useStore, type LibraryEntry, type View } from '../lib/store'
 import { yearReady, years } from '../lib/year'
+import ListCover from './ListCover.vue'
 
 /** A phone's «Tu biblioteca» tab: what is in the sidebar on a wide screen (your lists, artists and folders), each kind
  *  in its own section, with chips to show only one, like the music apps people know. */
