@@ -73,6 +73,13 @@
     <template #about>
       <section class="ra-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="ra-news-h">Novedades de la 0.6.0</h3>
+        <ul class="ra-news">
+          <li>«Tu banda sonora»: tu año en música, en historias (tus artistas, canciones, horas, rachas…), con un trozo de cada canción y una imagen para compartir. En diciembre sale en Inicio; los de otros años, en Tu biblioteca.</li>
+          <li>Con el servidor conectado, junta lo que escuchas en todos tus dispositivos: el móvil, el ordenador y la web.</li>
+          <li>Apunta lo que escuchas también con la pantalla apagada, y avisa el 1 de diciembre cuando tu resumen está listo.</li>
+          <li>El widget muestra por dónde va la canción y cuánto dura.</li>
+        </ul>
         <h3 class="ra-news-h">Novedades de la 0.5.2</h3>
         <ul class="ra-news">
           <li>Siempre en vertical: girar el móvil ya no descoloca las páginas.</li>

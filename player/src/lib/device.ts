@@ -58,7 +58,8 @@ export function deviceSong(t: DeviceTrack, coverUrl: (cover: string) => string, 
   return {
     key: deviceKey(t.id), path: t.path, title: t.title, artist: t.artist, album: t.album,
     cover: t.cover ? coverUrl(t.cover) : null, duration: t.duration, device: t.id,
-    albumKey, artistName: t.album_artist || t.artist
+    albumKey, artistName: t.album_artist || t.artist,
+    ...(t.genre ? { genre: t.genre } : {}), ...(t.year ? { year: t.year } : {})
   }
 }
 

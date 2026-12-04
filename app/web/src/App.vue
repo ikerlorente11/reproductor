@@ -13,11 +13,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef } from 'vue'
 import {
-  DeviceLibrary, Offline, RemoteLibraries, ReproductorShell, withRemotes, deviceId, play, pocketApi, queryFromView, setOutput, viewFromQuery,
+  DeviceLibrary, Offline, RemoteLibraries, ReproductorShell, withRemotes, deviceId, play, pocketApi, queryFromView, setOutput, setSystem, viewFromQuery,
   type Api, type Files, type Me, type PocketSong, type View
 } from 'reproductor-player'
 import 'reproductor-player/ui.css'
-import { androidDevice, androidOffline, cloud, host, hostFetch, hostUrl, info, nativeOutput, openUri, secrets, tellApp } from './lib/host'
+import { androidDevice, androidOffline, androidSystem, cloud, host, hostFetch, hostUrl, info, nativeOutput, openUri, secrets, tellApp } from './lib/host'
 import { connect, disconnect, resume, savedConnection, type Connection, type Server } from './lib/server'
 import SettingsView from './SettingsView.vue'
 
@@ -132,6 +132,14 @@ onMounted(async () => {
   window.addEventListener('popstate', onPop)
   document.addEventListener('click', onLink, true)
   ;(window as any).__reproductorOpen = (uri: string) => playUri(uri)
+  // a link to a page of the app (a notice touched: Reminders.kt): `reproductor://abrir?<the view>`
+  ;(window as any).__reproductorLink = (uri: string) => {
+    const query = uri.split('?')[1]
+    if (query === undefined) return
+    const go = () => navigate(viewFromQuery(Object.fromEntries(new URLSearchParams(query))))
+    // the player over the whole screen closes first (its step back, as the system's back button)
+    if (history.state?.rpFull) { window.addEventListener('popstate', go, { once: true }); history.back() } else go()
+  }
   // the player over the whole screen paints the status bar in the colour of its cover
   window.addEventListener('reproductor:top', (e) => tellApp({ type: 'top', color: (e as CustomEvent).detail ?? null }))
   const about = await info().catch(() => null)
@@ -140,6 +148,7 @@ onMounted(async () => {
     allowed.value = about.library
     canStream.value = !!about.features?.includes('yt')
     hostFeatures.value = about.features || []
+    setSystem(androidSystem(hostFeatures.value))
     if (canStream.value) {
       const downloads = about.features?.includes('dl') ? {
         download: (song: PocketSong) => host<{ path: string }>('/host/dl/song', { method: 'POST', body: JSON.stringify(song) }),

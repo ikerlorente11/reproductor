@@ -59,6 +59,7 @@ import { fmtTime } from '../lib/library'
 import { nowPlaying as song, player, seekTo } from '../lib/player'
 import { useStore } from '../lib/store'
 import { localLyrics, saveLocalOffset } from '../lib/lyrics'
+import { logEvent } from '../lib/diary'
 
 const emit = defineEmits<{ close: [] }>()
 const { api, server: withServer, pocket, device, notify, here } = useStore()
@@ -86,6 +87,8 @@ async function load() {
     const got = lrc || !server ? await localLyrics({ ...s, duration: s.duration || player.duration }, lrc)
       : await api.lyrics(s.artist, s.title, s.album, s.duration || player.duration, s.trackId)
     if (mine === seq) lyrics.value = got
+    // a song whose lyrics one reads (its year's summary: the one sung most)
+    if (mine === seq && got) logEvent('lyrics', { song: s })
   } catch (err: any) {
     if (mine === seq) error.value = `No se pudo traer la letra: ${err?.message || err}`
   } finally {

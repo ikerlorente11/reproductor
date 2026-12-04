@@ -26,8 +26,11 @@ export type View =
   | { v: 'get' }
   // a phone's «Tu biblioteca» tab (on a wide screen the library is the sidebar)
   | { v: 'library'; show?: string }
+  // «Tu banda sonora»: a year's story (`demo`: a year made up, to see it whole), and every year's
+  | { v: 'year'; year: number; demo?: boolean }
+  | { v: 'years' }
 
-const BARE = ['downloads', 'soundlift', 'spotify', 'songs', 'albums', 'artists', 'likes', 'recent', 'settings', 'get'] as const
+const BARE = ['downloads', 'soundlift', 'spotify', 'songs', 'albums', 'artists', 'likes', 'recent', 'settings', 'get', 'years'] as const
 
 /** The view a route's query stands for (the app keeps its place in the URL). */
 export function viewFromQuery(query: Record<string, unknown>): View {
@@ -40,6 +43,7 @@ export function viewFromQuery(query: Record<string, unknown>): View {
   if (v === 'lartist' && query.name) return { v, name: String(query.name) }
   if (v === 'llist' && query.id) return { v, id: String(query.id) }
   if (v === 'library') return query.show ? { v, show: String(query.show) } : { v }
+  if (v === 'year' && Number(query.y) > 2000) return query.demo ? { v, year: Number(query.y), demo: true } : { v, year: Number(query.y) }
   if (v === 'settings') return query.s ? { v, section: String(query.s) } : { v }
   if ((BARE as readonly string[]).includes(v)) return { v } as View
   return { v: 'home' }
@@ -52,6 +56,7 @@ export function queryFromView(view: View): Record<string, string> {
   if (view.v === 'lartist') return { v: view.v, name: view.name }
   if (view.v === 'library') return { v: 'library', ...(view.show ? { show: view.show } : {}) }
   if (view.v === 'settings') return { v: 'settings', ...(view.section ? { s: view.section } : {}) }
+  if (view.v === 'year') return { v: 'year', y: String(view.year), ...(view.demo ? { demo: '1' } : {}) }
   if ('id' in view) return { v: view.v, id: String(view.id) }
   return { v: view.v }
 }

@@ -146,6 +146,9 @@ export interface Song {
   stream?: { artist: string; title: string; duration: number; isrc?: string | null }
   /** a song of this device found for a song to listen to (localize.ts): that one, which plays on other devices too */
   listen?: Song
+  /** what its tags say (this device's songs, Subsonic's and Jellyfin's): for the year's summary (diary.ts) */
+  genre?: string
+  year?: number
 }
 
 /** The song as another device can play it: this device's own songs only if they stand for a song to listen to (then

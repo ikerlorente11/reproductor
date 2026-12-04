@@ -27,8 +27,9 @@ import java.util.concurrent.TimeUnit
  * The player on the home screen: what plays (its cover, its title and artist) and its buttons, without opening the
  * app. It can be made any size, and follows it (from the size the launcher says, on every resize):
  * - narrow: the cover and play/pause;
- * - wider: the song on the left half and previous/play/next on the right half, the progress bar at the bottom, over
- *   the cover; the buttons and the text grow with the widget (Android 12 on; before, they keep a middle size).
+ * - wider: the song on the left half and previous/play/next on the right half, at the bottom the progress bar between
+ *   the second it is at and how long the song is, over the cover; the buttons and the text grow with the widget
+ *   (Android 12 on; before, they keep a middle size).
  * The buttons go to the player (Playback.control): with the app closed, ▶ starts the local server and plays on from
  * where it was left. Touching the cover or the song opens the app.
  */
@@ -53,8 +54,8 @@ class PlayerWidget : AppWidgetProvider() {
 
     /** What the widget shows: the song playing (or the last one kept, with the app closed) and whether it plays. */
     private class Now(val title: String, val artist: String, val cover: String?, val playing: Boolean, val any: Boolean,
-                      /** how much of the song was heard, in thousandths */
-                      val progress: Int)
+                      /** how much of the song was heard, in thousandths; where it is and how long it is (ms; 0: not known) */
+                      val progress: Int, val positionMs: Long, val durationMs: Long)
 
     companion object {
         private const val ACTION = "com.ikerlorente11.reproductor.host.WIDGET"
@@ -76,21 +77,36 @@ class PlayerWidget : AppWidgetProvider() {
             if (ids.isNotEmpty()) render(context, manager, ids)
         }
 
-        private fun progressOf(p: Player): Int {
-            val d = p.duration
-            return if (d == C.TIME_UNSET || d <= 0) 0 else (p.currentPosition * 1000 / d).toInt().coerceIn(0, 1000)
+        private fun durationOf(p: Player): Long = p.duration.takeIf { it != C.TIME_UNSET && it > 0 } ?: 0
+        private fun progressOf(position: Long, duration: Long): Int =
+            if (duration <= 0) 0 else (position * 1000 / duration).toInt().coerceIn(0, 1000)
+
+        /** 3:07, or 1:02:45 from an hour. */
+        private fun clock(ms: Long): String {
+            val s = maxOf(0, ms) / 1000
+            return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
         }
 
-        /** Moves the progress bar only (every second while it plays): the rest, with its cover, is not sent again. */
+        /** The second it is at and how long the song is, beside the progress bar (not known: nothing). */
+        private fun times(v: RemoteViews, positionMs: Long, durationMs: Long) {
+            v.setTextViewText(R.id.rw_time, if (durationMs > 0) clock(minOf(positionMs, durationMs)) else "")
+            v.setTextViewText(R.id.rw_total, if (durationMs > 0) clock(durationMs) else "")
+        }
+
+        /** Moves the progress bar and the time only (every second while it plays): the rest, with its cover, is not sent
+         *  again. */
         fun progress(context: Context) {
             val p = Playback.player ?: return
             val manager = AppWidgetManager.getInstance(context)
             val ids = try { manager.getAppWidgetIds(ComponentName(context, PlayerWidget::class.java)) } catch (_: Exception) { return }
             if (ids.isEmpty()) return
-            val value = progressOf(p)
+            val position = p.currentPosition
+            val duration = durationOf(p)
             for (id in ids) {
-                val v = RemoteViews(context.packageName, layoutFor(manager.getAppWidgetOptions(id)))
-                v.setProgressBar(R.id.rw_progress, 1000, value, false)
+                val layout = layoutFor(manager.getAppWidgetOptions(id))
+                val v = RemoteViews(context.packageName, layout)
+                v.setProgressBar(R.id.rw_progress, 1000, progressOf(position, duration), false)
+                if (layout != R.layout.reproductor_widget_small) times(v, position, duration)
                 try { manager.partiallyUpdateAppWidget(id, v) } catch (_: Exception) {}
             }
         }
@@ -131,12 +147,13 @@ class PlayerWidget : AppWidgetProvider() {
         private fun fit(context: Context, v: RemoteViews, options: Bundle) {
             val w = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250).toFloat()
             val h = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 110).toFloat()
-            val content = h - 35f                  // the paddings (10 + 12) and the progress bar with its margin (5 + 8)
+            val content = h - 45f                  // the paddings (10 + 12) and the time's row with its margin (~15 + 8)
             val half = (w - 32f) / 2f              // the side paddings (16 + 16)
             val play = minOf(content, half / BUTTONS).coerceIn(32f, 76f)
             val title = (content * 0.18f).coerceIn(13f, 22f)
             v.setTextViewTextSize(R.id.rw_title, TypedValue.COMPLEX_UNIT_SP, title)
             v.setTextViewTextSize(R.id.rw_artist, TypedValue.COMPLEX_UNIT_SP, title * 0.8f)
+            timeSize(v, title)
             buttons(context, v, play)
         }
 
@@ -147,13 +164,21 @@ class PlayerWidget : AppWidgetProvider() {
         private fun fitTall(context: Context, v: RemoteViews, options: Bundle) {
             val w = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 170).toFloat()
             val h = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 170).toFloat()
-            val content = h - 43f                  // the paddings (14 + 12) and the progress bar with its margin (5 + 12)
+            val content = h - 53f                  // the paddings (14 + 12) and the time's row with its margin (~15 + 12)
             val title = (w * 0.095f).coerceIn(13f, 20f)
             val text = title * 1.35f * 2 + title * 0.8f * 1.35f + 2f   // two lines of title and one of artist
             val play = minOf((w - 28f) / BUTTONS, content - text - 6f).coerceIn(32f, 72f)
             v.setTextViewTextSize(R.id.rw_title, TypedValue.COMPLEX_UNIT_SP, title)
             v.setTextViewTextSize(R.id.rw_artist, TypedValue.COMPLEX_UNIT_SP, title * 0.8f)
+            timeSize(v, title)
             buttons(context, v, play)
+        }
+
+        /** The time beside the bar, smaller than the artist. */
+        private fun timeSize(v: RemoteViews, title: Float) {
+            val size = (title * 0.7f).coerceIn(10f, 14f)
+            v.setTextViewTextSize(R.id.rw_time, TypedValue.COMPLEX_UNIT_SP, size)
+            v.setTextViewTextSize(R.id.rw_total, TypedValue.COMPLEX_UNIT_SP, size)
         }
 
         /** Play as big as given, the others ¾ of it, with gaps of ⅕ of play (Android 12 and on: sizes set from here). */
@@ -177,14 +202,17 @@ class PlayerWidget : AppWidgetProvider() {
             if (p != null && item != null) {
                 val meta = item.mediaMetadata
                 val playing = p.playWhenReady && p.playbackState != Player.STATE_ENDED
-                return Now(meta.title?.toString() ?: "", meta.artist?.toString() ?: "", meta.artworkUri?.toString(), playing, true, progressOf(p))
+                val duration = durationOf(p).takeIf { it > 0 } ?: meta.durationMs ?: 0
+                return Now(meta.title?.toString() ?: "", meta.artist?.toString() ?: "", meta.artworkUri?.toString(), playing, true,
+                           progressOf(p.currentPosition, duration), p.currentPosition, duration)
             }
             val kept = context.getSharedPreferences("reproductor.playback", Context.MODE_PRIVATE)
             val title = kept.getString("title", null)
             val duration = kept.getLong("duration", 0)
+            val position = kept.getLong("ms", 0)
             return Now(title ?: "", kept.getString("artist", null) ?: "", kept.getString("cover", null), false,
                        !title.isNullOrEmpty() && kept.getString("window", null) != null,
-                       if (duration > 0) (kept.getLong("ms", 0) * 1000 / duration).toInt().coerceIn(0, 1000) else 0)
+                       progressOf(position, duration), position, duration)
         }
 
         private fun build(context: Context, layout: Int, now: Now, cover: Bitmap?): RemoteViews {
@@ -212,6 +240,7 @@ class PlayerWidget : AppWidgetProvider() {
                 })
                 v.setOnClickPendingIntent(R.id.rw_prev, control(context, "prev"))
                 v.setOnClickPendingIntent(R.id.rw_next, control(context, "next"))
+                times(v, now.positionMs, if (now.any) now.durationMs else 0)
             }
             if (layout != R.layout.reproductor_widget_small) v.setOnClickPendingIntent(R.id.rw_open, open(context))
             return v

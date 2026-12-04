@@ -45,12 +45,12 @@ export function startHandoff(api: Api, me: Me) {
       setPending(list)
     }
   }
-  stops.push(onPlayed((played) => {
+  stops.push(onPlayed((played, at) => {
     // this device's own songs do not play elsewhere (unless they stand for a song to listen to: that one counts); the
     // cloud's and those heard from YouTube Music do
     const song = travelling(played)
     if (!song || !(song.path?.startsWith('/') || (song.stream && song.key.startsWith('yt:')))) return
-    setPending([...pending(), { song, at: Date.now() / 1000, device: me.name }])
+    setPending([...pending(), { song, at: at / 1000, device: me.name }])
     flush()
   }))
   flush()

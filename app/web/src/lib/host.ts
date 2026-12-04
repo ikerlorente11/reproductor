@@ -1,6 +1,7 @@
 /** The page's side of the host (modules/reproductor-host, HostServer.kt): the local server the app serves this page
  * from. Everything goes over HTTP on 127.0.0.1 with the token the app put in the URL (`?t=`), kept for the session. */
-import type { AudioOutput, DeviceBackend, DeviceTrack, Listing, OfflineBackend, OutputEvents, OutputItem, SleepTimer } from 'reproductor-player'
+import type { AudioOutput, DeviceBackend, DeviceTrack, HeardPlay, Listing, OfflineBackend, OutputEvents, OutputItem, SharedFile, SleepTimer, SystemActions, View } from 'reproductor-player'
+import { queryFromView } from 'reproductor-player'
 
 const TOKEN_KEY = 'reproductor.host.token'
 const BASE_KEY = 'reproductor.host.base'
@@ -79,6 +80,45 @@ function openEvents() {
 }
 /** The stream looks alive but says nothing (it can stall while the web view is held back): a new one. */
 export function reopenHostEvents(): void { if (source) openEvents() }
+
+// ---- what the page hands out of the app (Sharing.kt, Reminders.kt): only what the app's host says it can ----
+/** A file as the host takes it: base64. */
+function encoded(f: SharedFile): Promise<{ data: string; name: string; mime: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve({ data: String(reader.result).replace(/^data:[^,]*,/, ''), name: f.name, mime: f.blob.type || 'application/octet-stream' })
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(f.blob)
+  })
+}
+/** Answers of the app to what the page asked it (App.tsx: `window.__reproductorPermission`). */
+const asked = new Map<string, (granted: boolean) => void>()
+;(window as any).__reproductorPermission = (name: string, granted: boolean) => { asked.get(name)?.(!!granted); asked.delete(name) }
+
+/** A link that opens the app at `view` (a notice's): App.tsx hands it to the page (`window.__reproductorLink`). */
+export const appLink = (view: View) => `reproductor://abrir?${new URLSearchParams(queryFromView(view)).toString()}`
+
+export function androidSystem(features: string[]): SystemActions {
+  const can = (f: string) => features.includes(f)
+  return {
+    ...(can('share') ? { share: async (files, text, title) => { await post('/host/share', { files: await Promise.all(files.map(encoded)), text, title }) } } as SystemActions : {}),
+    ...(can('save') ? { save: async (files) => { await post('/host/save', { files: await Promise.all(files.map(encoded)) }) } } as SystemActions : {}),
+    ...(can('vibrate') ? { vibrate: (p) => { post('/host/vibrate', Array.isArray(p) ? { pattern: p } : { ms: p }).catch(() => {}) } } as SystemActions : {}),
+    ...(can('remind') ? {
+      reminders: {
+        allowed: async () => (await host<{ allowed: boolean }>('/host/remind')).allowed,
+        ask: () => new Promise<boolean>((resolve) => {
+          asked.set('notifications', resolve)
+          tellApp({ type: 'permission', name: 'notifications' })
+          // an app older than this page does not answer
+          setTimeout(() => { if (asked.get('notifications') === resolve) { asked.delete('notifications'); resolve(false) } }, 60_000)
+        }),
+        set: async (r) => { await post('/host/remind', { id: r.id, at: r.at, title: r.title, text: r.text || '', link: r.view ? appLink(r.view) : '' }) },
+        cancel: async (id) => { await host(`/host/remind?id=${encodeURIComponent(id)}`, { method: 'DELETE' }) }
+      }
+    } : {})
+  }
+}
 
 // ---- the page's settings and secrets, kept by the app ----
 export const prefs = {
@@ -184,7 +224,7 @@ export function nativeOutput(): AudioOutput {
   const cmd = (body: Record<string, unknown>) =>
     post<{ loaded: boolean; key?: string | null; t?: number; d?: number; playing?: boolean; ended?: boolean
            saved?: { key: string; t: number; at: number } | null; features?: string[]; sleeping?: boolean
-           output?: { key: string; name: string } }>('/host/audio', body)
+           output?: { key: string; name: string }; journal?: (HeardPlay & { id: number })[] }>('/host/audio', body)
   const absolute = (it: OutputItem): OutputItem => ({ ...it, url: it.url ? current(it.url) : '', cover: it.cover ? current(it.cover) : null })
   /** What the player did while this page slept (or before it was loaded again): its song, its second, whether it plays. */
   async function resync() {
@@ -198,6 +238,7 @@ export function nativeOutput(): AudioOutput {
       if (now('eq') && eqBands) cmd({ op: 'eq', bands: eqBands }).catch(() => {})
       if (now('boost') && boost) cmd({ op: 'boost', db: boost }).catch(() => {})
       if (s.output?.key) on.output?.(s.output.key, s.output.name)
+      takeJournal()
       // the sleep timer went off while this page slept
       if (s.sleeping === false) on.slept?.()
       // the app was closed: where the player was kept (it went on while this page slept)
@@ -209,6 +250,37 @@ export function nativeOutput(): AudioOutput {
       if (s.playing && paused) { paused = false; on.play() } else if (!s.playing && !paused) { paused = true; on.pause() }
     } catch (_) {}
   }
+  // ---- what the app's player played by itself (Journal.kt): taken as it comes, and when this page wakes up ----
+  const TAKEN = 'reproductor.journal.taken'
+  /** the last entry this page took (the app forgets those up to it the next time it is asked) */
+  let taken = 0
+  try { taken = Number(localStorage.getItem(TAKEN) || 0) } catch (_) {}
+  let taking: Promise<void> | null = null
+  let again = false
+  async function takeJournal() {
+    if (!on || !features.includes('journal')) return
+    if (taking) { again = true; return taking }
+    taking = (async () => {
+      try {
+        for (let round = 0; round < 50; round++) {
+          const got = (await cmd({ op: 'journal', ack: taken })).journal || []
+          const fresh = got.filter((e) => e.id > taken)
+          if (!fresh.length) break
+          // what the app forgets is what is kept in the diary already
+          await on?.listened?.(fresh)
+          taken = fresh[fresh.length - 1].id
+          try { localStorage.setItem(TAKEN, String(taken)) } catch (_) {}
+        }
+        // the app forgets what was taken (asked once more with the last one)
+        if (taken) await cmd({ op: 'journal', ack: taken }).catch(() => {})
+      } catch (_) {}
+    })().finally(() => { taking = null; if (again) { again = false; takeJournal() } })
+    return taking
+  }
+  let journalTimer: ReturnType<typeof setTimeout> | null = null
+  /** soon (the song that just ended is in the journal by now) */
+  const takeSoon = () => { if (journalTimer) clearTimeout(journalTimer); journalTimer = setTimeout(() => { journalTimer = null; takeJournal() }, 1500) }
+
   /** when the player last said something: while it plays it tells the second twice a second */
   let heard = Date.now()
   setInterval(() => {
@@ -226,10 +298,10 @@ export function nativeOutput(): AudioOutput {
       case 'duration': on.duration(e.d); break
       // (it may have been started from the widget, with nothing loaded from here)
       case 'play': loaded = true; if (paused) { paused = false; on.play() } break
-      case 'pause': if (typeof e.t === 'number') time = e.t; if (!paused) { paused = true; on.pause() } break
-      case 'ended': paused = true; on.ended(); break
-      case 'moved': loaded = true; on.moved?.(e.key); break
-      case 'slept': on.slept?.(); break
+      case 'pause': if (typeof e.t === 'number') time = e.t; if (!paused) { paused = true; on.pause() } takeSoon(); break
+      case 'ended': paused = true; on.ended(); takeSoon(); break
+      case 'moved': loaded = true; on.moved?.(e.key); takeSoon(); break
+      case 'slept': on.slept?.(); takeSoon(); break
       case 'output': on.output?.(e.key, e.name); break
       case 'error': on.error?.(e.message); break
     }
@@ -237,10 +309,14 @@ export function nativeOutput(): AudioOutput {
   document.addEventListener('visibilitychange', () => { if (!document.hidden) resync() })
   return {
     continuous: true,
+    // the app's player keeps what it plays (Journal.kt): the page does not count it itself
+    get journals() { return features.includes('journal') },
     async load(items, index, from) {
       loaded = true
       time = from
       await cmd({ op: 'load', items: items.map(absolute), index, from })
+      // the song it was on ended there (skipped): into the diary now, not at the next pause
+      takeSoon()
     },
     window(items, index) { cmd({ op: 'window', items: items.map(absolute), index }).catch(() => {}) },
     async play() { await cmd({ op: 'play' }) },

@@ -8,6 +8,7 @@
 import { computed, reactive, watch } from 'vue'
 import type { Api, DeviceCommand, DeviceInfo, DeviceKind, RemoteState } from './api.ts'
 import { travelling, type Song } from './library.ts'
+import { logEvent } from './diary.ts'
 import {
   currentSession, jump, next, nowPlaying, pause, player, prev, resume, seekTo, setVolume, startSession, toggle, toggleRepeat,
   toggleShuffle, type Session
@@ -241,6 +242,7 @@ export async function transferTo(target: string, drive = true) {
   }
   if (!queue.length) { notice('Lo que suena está solo en este dispositivo: no se puede pasar.', true); return }
   await send(target, 'transfer', { session: { ...s, queue, index, time }, play: true })
+  logEvent('handoff-out', { text: connect.devices.find((d) => d.id === target)?.name || target })
   pause()
   if (drive) connect.controlling = target
   if (lost) notice(`${lost} ${lost === 1 ? 'canción de este dispositivo no pasa' : 'canciones de este dispositivo no pasan'}: no están en tu nube.`)
@@ -249,6 +251,7 @@ export async function transferTo(target: string, drive = true) {
 export async function bringHere(source: string) {
   if (!connect.me) return
   await send(source, 'handoff', { to: connect.me.id })
+  logEvent('handoff-in', { text: connect.devices.find((d) => d.id === source)?.name || source })
   connect.controlling = ''
 }
 /** The player bar drives another device (its playback goes on there); '' : this one again. */

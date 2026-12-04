@@ -58,6 +58,17 @@ async function askForMusic(): Promise<void> {
   } catch (_) { /* the library says it has no permission */ }
 }
 
+/** The notices (Reminders.kt): Android 13 on asks for them; before, they are allowed unless switched off. */
+async function askForNotifications(): Promise<boolean> {
+  if (Platform.OS !== 'android') return false
+  if (Number(Platform.Version) < 33) return true
+  const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS
+  try {
+    if (await PermissionsAndroid.check(permission)) return true
+    return (await PermissionsAndroid.request(permission)) === PermissionsAndroid.RESULTS.GRANTED
+  } catch (_) { return false }
+}
+
 export default function App() {
   const system = useColorScheme()
   const [page, setPage] = useState<string | null>(null)
@@ -106,10 +117,13 @@ export default function App() {
     return () => sub.remove()
   }, [])
 
-  // a song opened with El Reproductor from another app («Abrir con»)
+  // a song opened with El Reproductor from another app («Abrir con»), or a link to one of its pages (a notice touched:
+  // `reproductor://abrir?<the view>`, Reminders.kt)
   const open = useCallback((uri: string | null) => {
-    if (!uri || !uri.startsWith('content://') && !uri.startsWith('file://')) return
-    if (ready.current) web.current?.injectJavaScript(`window.__reproductorOpen && window.__reproductorOpen(${JSON.stringify(uri)}); true;`)
+    const link = !!uri && /^reproductor(-dev)?:\/\/abrir/.test(uri)
+    if (!uri || !link && !uri.startsWith('content://') && !uri.startsWith('file://')) return
+    const call = link ? '__reproductorLink' : '__reproductorOpen'
+    if (ready.current) web.current?.injectJavaScript(`window.${call} && window.${call}(${JSON.stringify(uri)}); true;`)
     else pending.current.push(uri)
   }, [])
   useEffect(() => {
@@ -128,6 +142,11 @@ export default function App() {
       for (const uri of pending.current.splice(0)) open(uri)
     } else if (msg.type === 'open-url' && typeof msg.url === 'string') {
       Linking.openURL(msg.url).catch(() => {})
+    } else if (msg.type === 'permission' && msg.name === 'notifications') {
+      // the notices (Reminders.kt): Android 13 on asks; the page hears the answer
+      askForNotifications().then((granted) => {
+        web.current?.injectJavaScript(`window.__reproductorPermission && window.__reproductorPermission('notifications', ${granted}); true;`)
+      })
     } else if (msg.type === 'permission') {
       askForMusic()
     } else if (msg.type === 'top') {

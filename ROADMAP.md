@@ -109,3 +109,35 @@ En orden: cada bloque se apoya en los anteriores; dentro de cada uno, de lo más
   pestañas (Todo, Artistas…) solo con algo escrito, en una fila que se desliza. «Recientes» (al tocar la caja) con lo que
   buscaste y lo que abriste desde los resultados (en este dispositivo), cada uno con su ✕. «Buscar» vuelve a tu última búsqueda con
   sus resultados en vez de a una caja vacía.
+
+## 5. Tu banda sonora (resumen de fin de año)
+
+- [x] **Diario de escucha** (`player/src/lib/diary.ts`, IndexedDB, sin límite): cada canción con cuándo empezó, cuánto
+  sonó de verdad, dónde empezó y se dejó, cómo acabó (entera, saltada, parada), aleatorio, repetir, radio, lista,
+  temporizador, sin conexión, dispositivo, por dónde sonó (altavoz, auriculares, el Bluetooth por su nombre) y si la
+  pantalla estaba apagada. Cada canción con su ficha (género y año de sus etiquetas, ids de Deezer, primera y última
+  escucha) y lo demás: «me gusta», listas creadas y lo añadido a ellas, guardar y seguir artistas/discos/listas,
+  descargas y copias sin conexión, búsquedas, letras, temporizador, pasar la música entre dispositivos. El dispositivo:
+  móvil, tablet, escritorio o navegador. Empezó con lo que tenía el historial (sin duración).
+- [x] **Android con la pantalla apagada**: ExoPlayer apunta lo que suena (`Journal.kt`) y la página lo recoge al
+  despertar, con su hora. Antes se perdía casi todo pasados unos minutos.
+- [x] **Lo nativo que el resumen pueda necesitar**, para que vaya entero por OTA (`system.ts`; `Sharing.kt`,
+  `Reminders.kt`): compartir imágenes/vídeo/texto, guardar en la galería, vibrar, avisos a una hora que abren la app en
+  una página (`reproductor://abrir?…`, también tras reiniciar el móvil).
+- [x] **La pantalla del resumen** (`YearStory.vue`, cálculo en `yearstats.ts`): hasta 23 tarjetas como historias
+  que no pasan solas (tocar o deslizar a un lado para cambiar, hacia abajo para cerrar; las dos siguientes ya montadas,
+  con sus fotos y canciones cargadas), con contadores, gráficos
+  (calendario, meses, reloj de 24 h), confeti, un trozo de cada canción de la que habla (la música principal se pausa y
+  vuelve al salir) y una imagen final para compartir o guardar. Lo que está a 0 no sale. Géneros de Deezer para las
+  canciones más escuchadas y fotos de los artistas (con el fetch de la app; la web, a través del servidor:
+  `GET /api/deezer/raw`, solo búsquedas, canciones, discos y artistas). «Guardar imagen» va a la galería en Android, al
+  «Guardar como…» del sistema en el escritorio (comando `save_picture`) y a descargas en el navegador.
+- [x] **Banner en Inicio en diciembre** (se quita deslizándolo), **«Tus bandas sonoras»** (Tu biblioteca y la barra lateral)
+  con cada año (los datos de prueba de `yeardemo.ts`, solo por la dirección `#v=year&y=AAAA&demo=1`), y aviso el 1 de diciembre a las 12:00.
+- [x] **Diario compartido entre dispositivos** (`player/src/lib/diarysync.ts`; servidor: `POST /api/diary`,
+  `GET /api/diary`, `GET /api/diary/years`): con un servidor conectado, cada dispositivo envía lo que apunta (una bandeja
+  de salida en IndexedDB, que al estrenarla se llena con todo lo guardado antes) y el resumen del año junta el de todos,
+  cada escucha una vez. Las canciones que solo tiene un dispositivo viajan con su nombre (`dev:42@@<dispositivo>`: dos
+  móviles numeran igual) y en los demás suenan desde YouTube Music. Sin servidor, cada uno el suyo. Hace también de copia:
+  borrar los datos de la app ya no pierde lo enviado.
+- [ ] **Botón de «Me gusta»** en el reproductor: el diario lo apunta, pero hoy solo se puede quitar desde su lista.

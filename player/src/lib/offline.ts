@@ -7,6 +7,7 @@
 import { reactive } from 'vue'
 import type { Api } from './api.ts'
 import { playlistSongs } from './library.ts'
+import { logEvent } from './diary.ts'
 
 export interface OfflineBackend {
   /** which of these cloud paths have a copy on the device */
@@ -83,9 +84,11 @@ export class Offline {
 
   has(path: string | null | undefined): boolean { return !!path && this.state.have.has(path) }
 
-  async download(paths: (string | null | undefined)[]): Promise<number> {
+  /** `asked`: the user asked for it (the diary tells it); not what a list kept here gets by itself. */
+  async download(paths: (string | null | undefined)[], asked = true): Promise<number> {
     const missing = [...new Set(paths.filter((p): p is string => !!p && !this.state.have.has(p) && !this.state.queued.has(p)))]
     if (!missing.length) return 0
+    if (asked) logEvent('copy', { n: missing.length })
     this.state.error = ''
     missing.forEach((p) => { this.state.queued.add(p); delete this.state.failed[p] })
     await this.backend.get(missing)
@@ -124,7 +127,7 @@ export class Offline {
       try {
         const songs = playlistSongs((await api.playlist(id)).songs, false).map((s) => s.path)
         await this.check(songs)
-        await this.download(songs)
+        await this.download(songs, false)
       } catch (err: any) {
         if (err?.status === 404) this.setKept(id, false)   // the playlist is gone
       }

@@ -7,6 +7,7 @@
         <span v-if="checking" class="rp-spin"></span> <i class="rp-i rp-i-refresh" aria-hidden="true"></i> Buscar novedades
       </button>
     </header>
+    <YearBanner />
 
     <div v-if="state.loaded && !state.follows.length && !savedArtists.length" class="rp-empty">
       <span class="rp-empty-icon"><i class="rp-i rp-i-music" aria-hidden="true"></i></span>
@@ -76,6 +77,7 @@ import { play } from '../lib/player'
 import { useStore } from '../lib/store'
 import { mine, topFavorites } from '../lib/mine'
 import FavoriteCards from './FavoriteCards.vue'
+import YearBanner from './YearBanner.vue'
 import ReleaseCard from './ReleaseCard.vue'
 import SongList from './SongList.vue'
 import type { Song } from '../lib/library'

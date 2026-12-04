@@ -30,7 +30,9 @@ import java.util.concurrent.TimeUnit
  * - the cloud of a server of El Reproductor (`/host/cloud`, `/w/<path>`, the copies kept on the device; see Cloud);
  * - the sound (`/host/audio` and the `audio` events; see Playback);
  * - any server for the page, without the web view's CORS (`/host/fetch?url=`): the service, soundlift, Subsonic…;
- * - the page's settings and secrets (`/host/prefs`, `/host/secret`), and what happens as server-sent events.
+ * - the page's settings and secrets (`/host/prefs`, `/host/secret`), and what happens as server-sent events;
+ * - what the page hands out of the app: sharing, saving in the gallery, vibrating (Sharing), notices at a time
+ *   (`/host/remind`, Reminders).
  * Everything but the page's own files needs the token given at start (`?t=` or the `X-Host-Token` header): other
  * apps of the device can reach this port too.
  *
@@ -57,6 +59,7 @@ class HostServer(private val context: Context, port: Int) : NanoHTTPD("127.0.0.1
     private val yt = Yt(client)
     /** downloading to this phone without a server (Dl.kt) */
     private val dl = Dl(context, client, yt)
+    private val sharing = Sharing(context)
     /** the installed app's version (app.json's), which Settings shows */
     private val appVersion: String by lazy {
         try { context.packageManager.getPackageInfo(context.packageName, 0).versionName } catch (_: Exception) { null } ?: VERSION
@@ -103,6 +106,10 @@ class HostServer(private val context: Context, port: Int) : NanoHTTPD("127.0.0.1
                 path == "/host/prefs" -> prefsRoute(session)
                 path == "/host/secret" -> secretRoute(session)
                 path == "/host/audio" -> json(Response.Status.OK, playback.command(body(session)))
+                path == "/host/share" -> { sharing.share(body(session)); empty() }
+                path == "/host/save" -> json(Response.Status.OK, sharing.save(body(session)))
+                path == "/host/vibrate" -> { sharing.vibrate(body(session)); empty() }
+                path == "/host/remind" -> remindRoute(session)
                 path == "/host/yt/prepare" -> { yt.prepare(body(session).optJSONArray("songs") ?: JSONArray()); empty() }
                 path == "/host/yt/q" -> ytSong(session)
                 path == "/host/dl/song" -> json(Response.Status.OK, dl.song(body(session)))
@@ -151,7 +158,15 @@ class HostServer(private val context: Context, port: Int) : NanoHTTPD("127.0.0.1
         .put("library", library.allowed())
         .put("music", settings.musicDir().absolutePath)
         // what this app's host knows how to do (a page newer than the app asks before using it)
-        .put("features", JSONArray().put("yt").put("dl").put("offline-cancel"))
+        .put("features", JSONArray().put("yt").put("dl").put("offline-cancel").put("share").put("vibrate").put("remind")
+            .apply { if (Sharing.canSave) put("save") })
+
+    /** The notices at a time (Reminders): GET whether they are allowed and those set; POST sets one; DELETE `?id=`. */
+    private fun remindRoute(session: IHTTPSession): Response = when (session.method) {
+        Method.GET -> json(Response.Status.OK, JSONObject().put("allowed", Reminders.allowed(context)).put("set", Reminders.list(context)))
+        Method.DELETE -> { Reminders.cancel(context, session.parameters["id"]?.firstOrNull() ?: throw IllegalArgumentException("Falta el id del aviso")); empty() }
+        else -> { Reminders.set(context, body(session)); empty() }
+    }
 
     /** What the person calls this device (Ajustes de Android › Acerca del teléfono), else its model. */
     private fun deviceName(): String {

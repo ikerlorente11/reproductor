@@ -31,3 +31,5 @@ export { pocketApi, Pocket, type PocketHost, type PocketSong } from './lib/pocke
 export { default as PlaybackSettings } from './views/PlaybackSettings.vue'
 export { quality, QUALITIES } from './lib/quality.ts'
 export * from './lib/localize.ts'
+export * from './lib/diary.ts'
+export * from './lib/system.ts'

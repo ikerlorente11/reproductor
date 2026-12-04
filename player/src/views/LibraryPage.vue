@@ -30,6 +30,15 @@
       <button class="rp-btn rp-primary" :disabled="!newName.trim()">Crear</button>
     </form>
 
+    <!-- «Tu banda sonora»: every year told, once there is one -->
+    <ul v-if="hasYears && !filter.trim() && (!show || show === 'lists')" class="rp-librows">
+      <li>
+        <a href="#" @click.prevent="go({ v: 'years' })">
+          <span class="rp-librow-pic rp-librow-year"><span class="rp-yearcard-disc" aria-hidden="true"><span></span></span></span>
+          <span class="rp-librow-text"><span class="rp-ellipsis">Tus bandas sonoras</span><small class="rp-muted rp-ellipsis">Tu resumen de cada año</small></span>
+        </a>
+      </li>
+    </ul>
     <section v-for="g in groups" :key="g.kind" class="rp-libgroup">
     <h2 v-if="groups.length > 1" class="rp-h2 rp-libgroup-head">{{ g.label }}</h2>
     <ul class="rp-librows">
@@ -59,6 +68,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { useStore, type LibraryEntry, type View } from '../lib/store'
+import { yearReady, years } from '../lib/year'
 
 /** A phone's «Tu biblioteca» tab: what is in the sidebar on a wide screen (your lists, artists and folders), each kind
  *  in its own section, with chips to show only one, like the music apps people know. */
@@ -76,6 +86,7 @@ const props = defineProps<{
   create: (name: string) => Promise<void> | void
 }>()
 const { go } = useStore()
+const hasYears = computed(() => years.list.some((y) => yearReady(y)))
 type Kind = 'list' | 'artist' | 'album' | 'folder'
 const kindName: Record<Kind, string> = { list: 'Lista', artist: 'Artista', album: 'Disco', folder: 'Carpeta' }
 const kinds = computed(() => [

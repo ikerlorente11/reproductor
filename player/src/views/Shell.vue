@@ -11,6 +11,7 @@
       <nav class="rp-nav">
         <a href="#" :class="{ on: view.v === 'home' }" @click.prevent="go({ v: 'home' })"><span class="rp-ni"><i class="rp-i rp-i-home" aria-hidden="true"></i></span> Inicio</a>
         <a href="#" :class="{ on: view.v === 'search' }" @click.prevent="view.v !== 'search' && go(searchView())"><span class="rp-ni"><i class="rp-i rp-i-search" aria-hidden="true"></i></span> Buscar</a>
+        <a v-if="hasYears" href="#" :class="{ on: view.v === 'years' || view.v === 'year' }" @click.prevent="go({ v: 'years' })"><span class="rp-ni"><i class="rp-i rp-i-music" aria-hidden="true"></i></span> Tus bandas sonoras</a>
         <a v-if="engine && !server" href="#" :class="{ on: view.v === 'get' }" @click.prevent="go({ v: 'get' })"><span class="rp-ni"><i class="rp-i rp-i-download" aria-hidden="true"></i></span> Descargar música</a>
         <template v-if="server">
           <a href="#" :class="{ on: view.v === 'downloads' }" @click.prevent="go({ v: 'downloads' })">
@@ -164,7 +165,7 @@
       <QueuePanel v-else-if="panel === 'queue' && !phone" class="rp-panel-page" @close="panel = ''" />
       <DevicesPanel v-else-if="panel === 'devices' && !phone" class="rp-panel-page" @close="panel = ''" />
       <SongInfoPanel v-else-if="panel === 'info' && !phone" class="rp-panel-page" @close="panel = ''" @go="(v: View) => { panel = ''; go(v) }" />
-      <template v-else-if="view.v === 'home'"><HomeView v-if="server && !pocket" /><DeviceHomeView v-else-if="device" /></template>
+      <template v-else-if="view.v === 'home' || view.v === 'year'"><HomeView v-if="server && !pocket" /><DeviceHomeView v-else-if="device" /></template>
       <template v-else-if="view.v === 'search'">
         <template v-if="server"><SearchView :q="view.q || ''" :tab="view.tab" /><DeviceSearchView v-if="device && view.q" :q="view.q" embedded /></template>
         <DeviceSearchView v-else-if="device" :q="view.q || ''" />
@@ -184,6 +185,7 @@
       <template v-else-if="view.v === 'likes' || view.v === 'recent'"><MyListView :key="view.v" :kind="view.v" /></template>
       <template v-else-if="view.v === 'llist'"><MyListView :key="view.id" kind="list" :id="view.id" /></template>
       <DeviceDownloadView v-else-if="engine && view.v === 'get'" />
+      <YearsView v-else-if="view.v === 'years'" />
       <slot v-else-if="view.v === 'settings'" name="settings" />
       <LibraryPage v-else-if="view.v === 'library'" :show="view.show" :artists="allArtists" :albums="albums" :lists="lists" :folders="allFolders" :loaded="loaded"
                    :pinned="pinned" :create="createNamed" />
@@ -191,6 +193,8 @@
     </main>
 
     <PlayerBar class="rp-bar" />
+    <!-- «Tu banda sonora»: over everything, as stories -->
+    <YearStory v-if="view.v === 'year'" :key="`${view.year}${view.demo ? 'd' : ''}`" :year="view.year" :demo="view.demo" />
     <!-- a phone: the main pages as tabs at the bottom (a page opened from one keeps it lit) -->
     <nav v-if="phone" class="rp-tabbar" aria-label="Secciones">
       <a v-for="t in tabs" :key="t.key" href="#" :class="{ on: tab === t.key }" @click.prevent="openTab(t)">
@@ -249,6 +253,7 @@ import { savedAlbums, savedArtists, savedLists, startSaved, stopSaved } from '..
 import HandoffBanner from './HandoffBanner.vue'
 import { STORE, createState, queryFromView, type Files, type LibraryEntry, type MiniWindow, type RemoveRequest, type View } from '../lib/store'
 import '../lib/ui.css'
+import '../lib/year.css'
 import HomeView from './HomeView.vue'
 import SearchView from './SearchView.vue'
 import ArtistView from './ArtistView.vue'
@@ -268,6 +273,10 @@ import DeviceHomeView from './DeviceHomeView.vue'
 import DeviceSearchView from './DeviceSearchView.vue'
 import MyListView from './MyListView.vue'
 import LibraryPage from './LibraryPage.vue'
+import YearStory from './YearStory.vue'
+import YearsView from './YearsView.vue'
+import { loadYears, remindYear, setYearFetcher, yearReady, years } from '../lib/year'
+import { startDiary, stopDiary } from '../lib/diarysync'
 import { isPhone as phone, panel } from '../lib/phone'
 import { answer, question } from '../lib/ask'
 import LyricsPanel from './LyricsPanel.vue'
@@ -550,6 +559,8 @@ async function connect() {
       startHandoff(api, props.me)
       startPrefs(api)
       startSaved(api)
+      // the listening diary too: «Tu banda sonora» counts every device (what this one kept, sent; then the years again)
+      if (!pocket) startDiary(api, props.me.id).then(() => loadYears())
     }
   } catch (err: any) {
     // no network (the gym, the plane…): what was kept shows, and what is on this device plays
@@ -710,7 +721,8 @@ function schedule() {
  */
 function onKey(e: KeyboardEvent) {
   const target = e.target as HTMLElement
-  if (e.altKey || e.metaKey || e.defaultPrevented) return
+  // «Tu banda sonora» has its own keys
+  if (e.altKey || e.metaKey || e.defaultPrevented || view.value.v === 'year') return
   if (target && (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName) || target.isContentEditable)) return
   const arrows = (props.mini && !e.ctrlKey && !e.shiftKey) ? 'plain' : e.ctrlKey && !e.shiftKey ? 'ctrl' : e.shiftKey && !e.ctrlKey ? 'shift' : ''
   const act = (fn: () => void) => { e.preventDefault(); fn() }
@@ -731,7 +743,12 @@ function onKey(e: KeyboardEvent) {
   }
 }
 
+// «Tu banda sonora»: Deezer's genres and pictures (with the app's fetch), the years there are, the December notice
+// Deezer for «Tu banda sonora» (genres, pictures): the app's own, else through the server (the web)
+setYearFetcher(props.openFetch || (server && !pocket ? api.deezerFetcher() : null))
+const hasYears = computed(() => years.list.some((y) => yearReady(y)))
 onMounted(() => {
+  loadYears().then(() => remindYear())
   connect()
   loadFolders()
   if (server) { sl.refreshCounts(); schedule() }
@@ -747,6 +764,7 @@ if (offline) {
 onBeforeUnmount(() => {
   stopConnect()
   stopHandoff()
+  stopDiary()
   stopPrefs()
   stopSaved()
   clearInterval(keepTimer)

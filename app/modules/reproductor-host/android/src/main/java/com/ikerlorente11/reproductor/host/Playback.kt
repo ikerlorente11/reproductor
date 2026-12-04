@@ -46,13 +46,14 @@ class Playback(private val context: Context, private val events: Events, private
     private var lastKey: String? = null
     private val kept: SharedPreferences = context.getSharedPreferences("reproductor.playback", Context.MODE_PRIVATE)
     private var ticks = 0
+    init { Journal.init(context) }
     private val ticker = object : Runnable {
         override fun run() {
             val p = player ?: return
             if (p.isPlaying) {
                 if (pastSound(p)) return
                 send("time", JSONObject().put("t", p.currentPosition / 1000.0))
-                if (++ticks % KEEP_EVERY == 0) keep()
+                if (++ticks % KEEP_EVERY == 0) { keep(); Journal.tick(p) }
                 if (ticks % WIDGET_EVERY == 0) PlayerWidget.progress(context)
                 main.postDelayed(this, TICK_MS)
             }
@@ -147,6 +148,7 @@ class Playback(private val context: Context, private val events: Events, private
     }
     private fun outputChanged() {
         val now = currentOutput()
+        Journal.output = now.first
         if (now == output) return
         output = now
         send("output", JSONObject().put("key", now.first).put("name", now.second))
@@ -157,7 +159,7 @@ class Playback(private val context: Context, private val events: Events, private
     }
     init {
         main.post {
-            try { audioManager.registerAudioDeviceCallback(devicesCallback, main); output = currentOutput() } catch (_: Exception) {}
+            try { audioManager.registerAudioDeviceCallback(devicesCallback, main); output = currentOutput(); Journal.output = output.first } catch (_: Exception) {}
         }
     }
 
@@ -165,8 +167,10 @@ class Playback(private val context: Context, private val events: Events, private
     private fun pastSound(p: ExoPlayer): Boolean {
         val end = soundOf(p.currentMediaItem?.mediaId)?.endMs ?: 0
         if (end <= 0 || p.currentPosition < end) return false
+        Journal.tick(p)
+        Journal.end("end", sleeping)
         when {
-            sleepEndOfSong -> { p.pause(); endSleep(); send("slept", JSONObject()) }
+            sleepEndOfSong -> { p.pause(); endSleep(); slept() }
             p.hasNextMediaItem() -> p.seekToNextMediaItem()
             else -> { p.pause(); send("ended", JSONObject()) }
         }
@@ -194,13 +198,21 @@ class Playback(private val context: Context, private val events: Events, private
             else -> return
         }
         if (sleepAt > 0 && left <= 0) {
+            Journal.paused(p)
+            Journal.end("stop", true)
             p.pause()
             endSleep()
-            send("slept", JSONObject())
+            slept()
             return
         }
         fade = if (p.isPlaying && left < sleepFadeMs) (left.toFloat() / sleepFadeMs).coerceIn(0f, 1f) else 1f
         applyVolume()
+    }
+
+    /** The sleep timer stopped it: the journal keeps when (the page may hear of it hours later), and the page is told. */
+    private fun slept() {
+        Journal.slept(player?.currentMediaItem?.mediaId)
+        send("slept", JSONObject())
     }
 
     private fun endSleep() {
@@ -215,6 +227,8 @@ class Playback(private val context: Context, private val events: Events, private
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val p = player ?: return
+            // the time heard counts only while it sounds (not while it loads)
+            if (isPlaying) Journal.playing(p) else Journal.paused(p)
             // a pause the player makes itself while loading (buffering) is not the person's
             if (!isPlaying && p.playWhenReady && p.playbackState == Player.STATE_BUFFERING) return
             send(if (isPlaying || p.playWhenReady) "play" else "pause", JSONObject().put("t", p.currentPosition / 1000.0))
@@ -228,8 +242,9 @@ class Playback(private val context: Context, private val events: Events, private
             val p = player ?: return
             // the sleep timer at the end of the song: it paused there (▶ goes on with the next one)
             if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM && sleepEndOfSong) {
+                Journal.end("end", true)
                 endSleep()
-                send("slept", JSONObject())
+                slept()
             }
             if (!playWhenReady) { send("pause", JSONObject().put("t", p.currentPosition / 1000.0)); keep() }
             shown()
@@ -237,6 +252,7 @@ class Playback(private val context: Context, private val events: Events, private
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val key = mediaItem?.mediaId ?: return
+            player?.let { Journal.moved(it, key, reason, sleeping) }
             if (key == lastKey && reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
             lastKey = key
             applyVolume()
@@ -251,7 +267,7 @@ class Playback(private val context: Context, private val events: Events, private
             val p = player ?: return
             if (state == Player.STATE_READY && p.duration != C.TIME_UNSET) send("duration", JSONObject().put("d", p.duration / 1000.0))
             // the last song of the window ended: the page says what comes next (repeat, or nothing)
-            if (state == Player.STATE_ENDED) send("ended", JSONObject())
+            if (state == Player.STATE_ENDED) { Journal.tick(p); Journal.end("end", sleeping); send("ended", JSONObject()) }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -335,11 +351,14 @@ class Playback(private val context: Context, private val events: Events, private
 
     /** A command of the page: `{ op, … }`; answers the player's state. */
     fun command(body: JSONObject): JSONObject = onMain {
+        // what it played by itself, after what the page already took
+        if (body.optString("op") == "journal") return@onMain state().put("journal", Journal.take(body.optLong("ack", 0)))
         when (body.optString("op")) {
             "load" -> {
                 val p = ready()
                 val list = items(body.optJSONArray("items"))
                 val index = body.optInt("index").coerceIn(0, maxOf(0, list.size - 1))
+                Journal.loading(list.getOrNull(index)?.mediaId, sleeping)
                 lastKey = list.getOrNull(index)?.mediaId
                 p.setMediaItems(list, index, (body.optDouble("from", 0.0) * 1000).toLong())
                 p.prepare()
@@ -389,7 +408,7 @@ class Playback(private val context: Context, private val events: Events, private
                     main.post(sleeper)
                 }
             }
-            "clear" -> player?.let { endSleep(); it.stop(); it.clearMediaItems(); lastKey = null; shown() }
+            "clear" -> player?.let { Journal.paused(it); Journal.end("stop", sleeping); endSleep(); it.stop(); it.clearMediaItems(); lastKey = null; shown() }
             "state" -> {}
             else -> throw IllegalArgumentException("¿Qué hago con el reproductor?")
         }
@@ -452,7 +471,7 @@ class Playback(private val context: Context, private val events: Events, private
             JSONObject().put("key", it).put("t", kept.getLong("ms", 0) / 1000.0).put("at", kept.getLong("at", 0))
         } ?: JSONObject.NULL
         // what this side knows how to do (an older app, whose page came newer in an update, does not)
-        val features = JSONArray().put("sleep").put("rate").put("eq").put("boost").put("output")
+        val features = JSONArray().put("sleep").put("rate").put("eq").put("boost").put("output").put("journal")
         val out = JSONObject().put("key", output.first).put("name", output.second)
         val p = player ?: return JSONObject().put("loaded", false).put("saved", saved).put("features", features).put("sleeping", sleeping).put("output", out)
         return JSONObject()

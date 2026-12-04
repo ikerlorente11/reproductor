@@ -5,6 +5,7 @@
  */
 import { reactive } from 'vue'
 import type { View } from './views.ts'
+import { logEvent } from './diary.ts'
 
 /** A recent search: words searched, or something opened from the results (its page, with its picture). */
 export interface Recent {
@@ -41,6 +42,7 @@ export function remember(entry: Omit<Recent, 'key' | 'at'> & { key?: string }) {
   const key = entry.key || (entry.kind === 'query' ? `q:${plain(name)}` : `${entry.kind}:${name}`)
   recents.list = [{ ...entry, name, key, at: Date.now() }, ...recents.list.filter((r) => r.key !== key)].slice(0, MAX)
   save()
+  if (entry.kind === 'query') logEvent('search', { text: name })
 }
 export function forget(key: string) {
   recents.list = recents.list.filter((r) => r.key !== key)

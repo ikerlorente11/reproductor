@@ -6,6 +6,7 @@
 import { computed, reactive, watch } from 'vue'
 import type { Song } from './library.ts'
 import type { View } from './views.ts'
+import { importHistory, logEvent } from './diary.ts'
 
 const LIKES = 'reproductor.likes'
 const LISTS = 'reproductor.lists'
@@ -52,8 +53,9 @@ const likedKeys = computed(() => new Set(mine.likes.map((l) => l.song.key)))
 export const isLiked = (song: Song | null | undefined) => !!song && likedKeys.value.has(song.key)
 export function toggleLike(song: Song): boolean {
   const i = mine.likes.findIndex((l) => l.song.key === song.key)
-  if (i >= 0) { mine.likes.splice(i, 1); return false }
+  if (i >= 0) { mine.likes.splice(i, 1); logEvent('unlike', { song }); return false }
   mine.likes.unshift({ song: keep(song), at: Date.now() })
+  logEvent('like', { song })
   return true
 }
 
@@ -63,6 +65,7 @@ export function createList(name: string, songs: Song[] = []): DeviceList {
   const now = Date.now()
   const list: DeviceList = { id: newId(), name: name.trim() || 'Lista sin nombre', created: now, updated: now, songs: songs.map(keep) }
   mine.lists.push(list)
+  logEvent('list', { text: list.name })
   return list
 }
 export const listById = (id: string) => mine.lists.find((l) => l.id === id)
@@ -81,7 +84,7 @@ export function addToList(id: string, songs: Song[]): number {
   const have = new Set(l.songs.map((s) => s.key))
   const fresh = songs.filter((s) => !have.has(s.key) && !!have.add(s.key))
   l.songs.push(...fresh.map(keep))
-  if (fresh.length) l.updated = Date.now()
+  if (fresh.length) { l.updated = Date.now(); logEvent('list-add', { item: `list:${l.id}`, text: l.name, n: fresh.length, key: fresh.length === 1 ? fresh[0].key : undefined }) }
   return fresh.length
 }
 export function removeFromList(id: string, key: string) {
@@ -99,16 +102,21 @@ export function moveInList(id: string, from: number, to: number) {
 }
 
 // ---- what was listened to ----
-/** A song counts as listened once it has played for a while (the player says when); `from`: where its queue came from. */
-export function recordPlay(song: Song, from: PlaySource | null = null) {
-  mine.history = [{ song: keep(song), at: Date.now() }, ...mine.history.filter((p, i) => i < HISTORY_MAX - 1)]
+/** A song counts as listened once it has played for a while (the player says when); `from`: where its queue came from;
+ *  `at`: when it started (ms since 1970; Android's player tells it later, when the page wakes up). */
+export function recordPlay(song: Song, from: PlaySource | null = null, at = Date.now()) {
+  // in its place by time (most recent first): one told late goes after those heard since
+  const after = mine.history.findIndex((p) => p.at <= at)
+  const history = [...mine.history]
+  history.splice(after < 0 ? history.length : after, 0, { song: keep(song), at })
+  mine.history = history.slice(0, HISTORY_MAX)
   mine.counts[song.key] = (mine.counts[song.key] || 0) + 1
-  countFavorite(mine.favorites, song, from, Date.now())
-  for (const fn of played) fn(keep(song))
+  countFavorite(mine.favorites, song, from, at)
+  for (const fn of played) fn(keep(song), at)
 }
-const played = new Set<(song: Song) => void>()
-/** Told of every song listened to (the server's history, connected); gives back how to stop. */
-export function onPlayed(fn: (song: Song) => void): () => void {
+const played = new Set<(song: Song, at: number) => void>()
+/** Told of every song listened to, and when (the server's history, connected); gives back how to stop. */
+export function onPlayed(fn: (song: Song, at: number) => void): () => void {
   played.add(fn)
   return () => { played.delete(fn) }
 }
@@ -179,3 +187,6 @@ if (!mine.favorites) {
   for (const p of [...mine.history].reverse()) countFavorite(all, p.song, null, p.at)
   mine.favorites = all
 }
+
+// The listening diary (diary.ts) starts with what the history kept: this year is not told from nothing.
+importHistory(mine.history, Object.keys(mine.counts))

@@ -149,3 +149,23 @@ export async function deezerSongInfo(song: Song, fetcher: Fetcher): Promise<Song
   keep(key, info)
   return info
 }
+
+// ---- an artist's picture, by name (the year's summary: the artists of this device have none) ----
+const PICTURES = 'reproductor.artistpics'
+/** Deezer's big picture of the artist with this name (null: none that fits); kept on this device. */
+export async function deezerArtistPicture(name: string, fetcher: Fetcher): Promise<string | null> {
+  const key = plainName(name)
+  if (!key) return null
+  let all: Record<string, { at: number; url: string | null }> = {}
+  try { all = JSON.parse(localStorage.getItem(PICTURES) || '{}') } catch (_) {}
+  const hit = all[key]
+  if (hit && Date.now() - hit.at < (hit.url ? KEEP_FOUND : KEEP_MISSING)) return hit.url
+  const found = await ask(fetcher, `/search/artist?q=${encodeURIComponent(name)}&limit=5`)
+  const artist = (found?.data || []).find((a: any) => plainName(a.name || '') === key) || null
+  const url: string | null = artist?.picture_xl || artist?.picture_big || null
+  all[key] = { at: Date.now(), url }
+  const keys = Object.keys(all)
+  if (keys.length > 200) keys.sort((a, b) => all[a].at - all[b].at).slice(0, keys.length - 200).forEach((k) => delete all[k])
+  try { localStorage.setItem(PICTURES, JSON.stringify(all)) } catch (_) {}
+  return url
+}

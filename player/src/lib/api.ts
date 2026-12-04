@@ -1,5 +1,6 @@
 /** El Reproductor's API (see the service's app.py). Every call carries an Authorization header the
  *  service checks against the cloud: the web session's bearer token, or basic with an app password (the apps). */
+import { logEvent, type DiaryEventKind } from './diary.ts'
 
 export type Mode = 'all' | 'since' | 'new'
 export type Kind = 'album' | 'ep' | 'single' | 'compile' | 'live'
@@ -396,6 +397,15 @@ export type Auth = () => string
 /** How requests go out: the browser's fetch, or an app's own (Tauri's, from Rust: no CORS). */
 export type Fetch = (input: string, init?: RequestInit) => Promise<Response>
 
+/** What the user did, told to the listening diary once the server (or the app, without one) did it; what it answers,
+ *  as it was. */
+function logged<T>(kind: DiaryEventKind, extra: (r: T) => Parameters<typeof logEvent>[1]) {
+  return (r: T): T => { try { logEvent(kind, extra(r)) } catch (_) {} return r }
+}
+
+/** The diary of every device of the user between two moments, as the server keeps it (diarysync.ts reads it). */
+export interface RemoteDiary { plays: unknown[]; events: unknown[]; songs: unknown[] }
+
 export class Api {
   /** `mintAppToken`: makes an app password the service keeps to download in the background (the web mints one
    *  in the cloud; an app already logs in with one and hands it over itself). */
@@ -469,11 +479,14 @@ export class Api {
   follows() { return this.call<Follow[]>('/api/follows') }
   follow(artistId: number, rules: Rules) {
     return this.call<Follow>('/api/follows', { method: 'POST', body: JSON.stringify({ artist_id: artistId, ...rules }) })
+      .then(logged('follow', (f) => ({ item: `artist:${artistId}`, text: f?.name })))
   }
   changeRules(artistId: number, rules: Rules) {
     return this.call<Follow>(`/api/follows/${artistId}`, { method: 'PUT', body: JSON.stringify(rules) })
   }
-  unfollow(artistId: number) { return this.call<{ unfollowed: number }>(`/api/follows/${artistId}`, { method: 'DELETE' }) }
+  unfollow(artistId: number) {
+    return this.call<{ unfollowed: number }>(`/api/follows/${artistId}`, { method: 'DELETE' }).then(logged('unfollow', () => ({ item: `artist:${artistId}` })))
+  }
   checkNow() { return this.call<{ checking: number }>('/api/follows/check', { method: 'POST' }) }
 
   searchAlbums(q: string) { return this.call<AlbumHit[]>(`/api/search/albums?q=${encodeURIComponent(q)}`) }
@@ -481,11 +494,20 @@ export class Api {
   searchPlaylists(q: string) { return this.call<DeezerPlaylistHit[]>(`/api/search/playlists?q=${encodeURIComponent(q)}`) }
   album(id: number) { return this.call<AlbumPage>(`/api/albums/${id}`) }
   deezerPlaylist(id: number) { return this.call<DeezerPlaylistPage>(`/api/deezer/playlists/${id}`) }
-  downloadDeezerPlaylist(id: number) { return this.call<{ asked: number }>(`/api/deezer/playlists/${id}/download`, { method: 'POST' }) }
-  saveDeezerPlaylist(id: number) { return this.call<Playlist>(`/api/deezer/playlists/${id}/save`, { method: 'POST', body: '{}' }) }
+  downloadDeezerPlaylist(id: number) {
+    return this.call<{ asked: number }>(`/api/deezer/playlists/${id}/download`, { method: 'POST' })
+      .then(logged('download', (r) => ({ item: `dzlist:${id}`, n: r?.asked })))
+  }
+  /** Kept as a list of the user's (a list made, as the diary tells it). */
+  saveDeezerPlaylist(id: number) {
+    return this.call<Playlist>(`/api/deezer/playlists/${id}/save`, { method: 'POST', body: '{}' })
+      .then(logged('list', (l) => ({ item: `dzlist:${id}`, text: l?.name })))
+  }
   /** Everything of a song: its artists (who features on it too), its album, date, BPM… (404 on a server too old) */
   songInfo(trackId: number) { return this.call<SongInfo>(`/api/songs/${trackId}/info`) }
-  downloadSong(trackId: number) { return this.call<Release>(`/api/songs/${trackId}/download`, { method: 'POST' }) }
+  downloadSong(trackId: number) {
+    return this.call<Release>(`/api/songs/${trackId}/download`, { method: 'POST' }).then(logged('download', () => ({ item: `song:${trackId}` })))
+  }
 
   // ---- the user's devices, as Spotify Connect (connect.ts) ----
   devices(me: string) { return this.call<DeviceInfo[]>(`/api/devices?me=${encodeURIComponent(me)}`) }
@@ -509,7 +531,10 @@ export class Api {
     return this.call<Containing[]>(`/api/playlists/containing?kind=${kind}&id=${id}`)
   }
   playlist(id: number) { return this.call<Playlist>(`/api/playlists/${id}`) }
-  createPlaylist(name: string) { return this.call<Playlist>('/api/playlists', { method: 'POST', body: JSON.stringify({ name }) }) }
+  createPlaylist(name: string) {
+    return this.call<Playlist>('/api/playlists', { method: 'POST', body: JSON.stringify({ name }) })
+      .then(logged('list', (l) => ({ item: `playlist:${l?.id}`, text: l?.name || name })))
+  }
   renamePlaylist(id: number, name: string) { return this.call<Playlist>(`/api/playlists/${id}`, { method: 'PUT', body: JSON.stringify({ name }) }) }
   deletePlaylist(id: number) { return this.call<{ removed: number }>(`/api/playlists/${id}`, { method: 'DELETE' }) }
   /** A list's «Descargar»: on, what it has is downloaded (and what comes into it); off, it is only listened to. */
@@ -521,6 +546,7 @@ export class Api {
                 { newToo = true, skipReleases = [], exclude = [] }: { newToo?: boolean; skipReleases?: number[]; exclude?: { key: string; title: string }[] } = {}) {
     return this.call<Playlist>(`/api/playlists/${id}/items`, {
       method: 'POST', body: JSON.stringify({ kind, id: deezerId, new_too: newToo, skip_releases: skipReleases, exclude }) })
+      .then(logged('list-add', (l) => ({ item: `${kind}:${deezerId}`, text: l?.name })))
   }
   removeFromPlaylist(id: number, itemId: number) { return this.call<Playlist>(`/api/playlists/${id}/items/${itemId}`, { method: 'DELETE' }) }
   changeItem(id: number, itemId: number, change: { new_too?: boolean; skip_releases?: number[] }) {
@@ -560,10 +586,25 @@ export class Api {
   putSaved(items: object[]) {
     return this.call<{ kind: 'artist' | 'album' | 'dzlist'; id: number; data: any; updated: number; gone: boolean }[]>('/api/saved', { method: 'PUT', body: JSON.stringify({ items }) })
   }
+  // ---- the listening diary, gathered from every device of the user (diarysync.ts) ----
+  putDiary(body: { plays: object[]; events: object[]; songs: object[] }) {
+    return this.call<{ new: number }>('/api/diary', { method: 'POST', body: JSON.stringify(body) })
+  }
+  /** `tz`: this device's offset (minutes: UTC - local) */
+  diaryYears(tz: number) { return this.call<number[]>(`/api/diary/years?tz=${Math.round(tz)}`) }
+  /** between two moments (ms since 1970) */
+  diary(from: number, to: number) { return this.call<RemoteDiary>(`/api/diary?from=${from}&to=${to}`) }
   // ---- the player's settings, the same on every device of the user (prefs.ts) ----
   prefs() { return this.call<{ prefs: Record<string, any>; updated: number }>('/api/prefs') }
   putPrefs(prefs: object, updated: number) {
     return this.call<{ kept: boolean; prefs: Record<string, any>; updated: number }>('/api/prefs', { method: 'PUT', body: JSON.stringify({ prefs, updated }) })
+  }
+
+  /** Deezer asked through this service, as deezer.ts asks it (`Fetcher`): for a player that cannot reach Deezer itself
+   *  (the web), only searches, songs, albums and artists. */
+  deezerFetcher() {
+    return (url: string) => this.fetch(`${this.baseUrl}/api/deezer/raw?path=${encodeURIComponent(url.replace(/^https:\/\/api\.deezer\.com/, ''))}`,
+                                       { headers: { Authorization: this.auth() } })
   }
 
   /** Deezer's 30-second sample of a song. */
@@ -583,7 +624,8 @@ export class Api {
   /** Files deleted from the cloud: out of the releases (one left empty is not downloaded again). */
   forget(paths: string[]) { return this.call<{ releases: number }>('/api/forget', { method: 'POST', body: JSON.stringify({ paths }) }) }
   choose(id: number, choice: 'download' | 'skip' | 'auto' | 'cancel') {
-    return this.call<Release>(`/api/releases/${id}/${choice}`, { method: 'POST' })
+    const asked = this.call<Release>(`/api/releases/${id}/${choice}`, { method: 'POST' })
+    return choice === 'download' ? asked.then(logged('download', (r) => ({ item: `release:${id}`, text: [r?.artist_name, r?.title].filter(Boolean).join(' — ') }))) : asked
   }
   spotifyImport(detail = false) { return this.call<{ import: SpotifyImport | null }>(`/api/spotify/import${detail ? '?detail=true' : ''}`) }
   /** The ZIP of Spotify's data download (or one of its JSON files), as it is. */

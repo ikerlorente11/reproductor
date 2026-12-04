@@ -7,6 +7,7 @@
         <span v-if="lib.scanning" class="rp-spin"></span><i v-else class="rp-i rp-i-refresh" aria-hidden="true"></i> Buscar música nueva
       </button>
     </header>
+    <YearBanner />
 
     <p v-if="lib.scanning && lib.progress.total" class="rp-strip"><span class="rp-spin"></span> Leyendo tu música: {{ lib.progress.done }} de {{ lib.progress.total }}</p>
     <p v-if="lib.error" class="rp-banner rp-banner-error">{{ lib.error }}</p>
@@ -54,6 +55,7 @@ import { useStore } from '../lib/store'
 import DeviceAlbumCard from './DeviceAlbumCard.vue'
 import FavoriteCards from './FavoriteCards.vue'
 import SongList from './SongList.vue'
+import YearBanner from './YearBanner.vue'
 
 /** Home without a server: the lists and artists you listen to most, what came in lately, your most played songs and your artists. */
 const { device, go, notify } = useStore()

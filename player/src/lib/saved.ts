@@ -9,6 +9,7 @@
  */
 import { computed, reactive, ref, watch } from 'vue'
 import type { Api } from './api.ts'
+import { logEvent } from './diary.ts'
 
 export type SavedKind = 'artist' | 'album' | 'dzlist'
 export interface Saved {
@@ -54,6 +55,7 @@ export const savedLists = computed(() => savedOf('dzlist'))
 /** Puts it in the library (or takes it out). */
 export function setSaved(kind: SavedKind, id: number, on: boolean, info: { name: string; note?: string; picture?: string | null }) {
   const k = keyOf(kind, id)
+  if (on !== !!(store.items[k] && !store.items[k].gone)) logEvent(on ? 'save' : 'unsave', { item: k, text: info.name })
   const now = Date.now() / 1000
   store.items[k] = { ...(store.items[k] || {}), kind, id, name: info.name, note: info.note, picture: info.picture ?? null, updated: Math.max(now, (store.items[k]?.updated || 0) + 0.001), gone: !on }
   changed.add(k)

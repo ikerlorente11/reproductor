@@ -7,6 +7,11 @@
   <!-- the music goes on with the screen off: a media service in the foreground (PlaybackService.kt) -->
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+  <!-- the year's summary (and what comes): its cards vibrate as they pass, and a notice says when it is ready, also after
+       the phone restarts (Sharing.kt, Reminders.kt) -->
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
   <application>
     <service
       android:name="com.ikerlorente11.reproductor.host.PlaybackService"
@@ -26,5 +31,22 @@
       </intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/reproductor_widget_info" />
     </receiver>
+    <!-- the notices the page sets for a time (Reminders.kt): their alarms, and setting them again when the phone starts -->
+    <receiver
+      android:name="com.ikerlorente11.reproductor.host.ReminderReceiver"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
+    <!-- what the page shares with other apps (Sharing.kt) -->
+    <provider
+      android:name="com.ikerlorente11.reproductor.host.ShareProvider"
+      android:authorities="${applicationId}.reproductor.share"
+      android:exported="false"
+      android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/reproductor_share_paths" />
+    </provider>
   </application>
 </manifest>

@@ -7,9 +7,10 @@
  */
 import { computed, reactive, watch } from 'vue'
 import { queueFrom, shuffled, type Song } from './library.ts'
-import { recordPlay, type PlaySource } from './mine.ts'
+import { mine, recordPlay, type PlaySource } from './mine.ts'
+import { logEvent, logListen, type ListenEnd } from './diary.ts'
 import { analysisOf, analyze } from './analysis.ts'
-import { activeBands, BANDS, setOutput as setEqOutput } from './eq.ts'
+import { activeBands, BANDS, eq, setOutput as setEqOutput } from './eq.ts'
 import { quality, QUALITIES } from './quality.ts'
 
 type Resolved = { url: string; release?: () => void }
@@ -41,6 +42,32 @@ export interface OutputEvents {
   output?(key: string, name: string): void
   /** it failed; `again`: asking its address again may help (the network, a signed address run out), not a broken file */
   error?(message: string, again?: boolean): void
+  /** what it played by itself, as it played it (an output that `journals`): told when the page can hear it */
+  /** kept in the diary when it resolves (the output may forget them then) */
+  listened?(plays: HeardPlay[]): Promise<void>
+}
+
+/** A song an output played (`play`), or the sleep timer stopping it (`slept`), as the output saw it: when (ms since
+ *  1970), how long it really sounded (ms), where it started and was left (seconds), how it ended. */
+export interface HeardPlay {
+  type: 'play' | 'slept'
+  key: string
+  at: number
+  ms: number
+  from: number
+  pos: number
+  end: ListenEnd
+  /** what the output was given of it (the page may no longer have the song in its queue) */
+  title?: string
+  artist?: string
+  album?: string
+  duration?: number
+  speed?: number
+  /** the sleep timer was on */
+  sleep?: boolean
+  /** where it sounded (`speaker`, `wired`, `bt:<name>`), and whether the screen was off when it started */
+  out?: string
+  dark?: boolean
 }
 
 /** The sleep timer handed to an output that plays on by itself while the page sleeps: it stops at `at` (ms since 1970),
@@ -51,6 +78,8 @@ export interface SleepTimer { at: number; endOfSong: boolean; fade: number }
 export interface AudioOutput {
   /** goes through the songs by itself: it gets a window of the queue around the current song (`load`, `window`) */
   readonly continuous?: boolean
+  /** it keeps what it plays by itself and tells it (`listened`): the page, which may sleep meanwhile, does not count it */
+  readonly journals?: boolean
   /** loads `items[index]` (with the songs around it, for a continuous output) and plays it from `from` seconds */
   load(items: OutputItem[], index: number, from: number): Promise<void>
   /** the songs around the current one changed (the queue was edited, or it moved on): the current one goes on */
@@ -450,10 +479,16 @@ function el(): AudioOutput {
   audio.listen({
     time(t) {
       // listened: past half the song or 30 s of it (each play of it counts once)
-      if (t > lastTick && t - lastTick < 2) { heard += t - lastTick; sounded = true }
+      const step = t > lastTick && t - lastTick < 2 ? t - lastTick : 0
+      if (step) { heard += step; sounded = true }
       lastTick = t
       const song = state.queue[state.index]
-      if (song && !counted && heard >= Math.min(30, (state.duration || 60) / 2)) { counted = true; recordPlay(song, state.source) }
+      // an output that keeps what it plays tells it itself (`listened`; what was counted here before it said so is its)
+      if (audio?.journals && open) { open = null; saveOpen() }
+      if (song && !audio?.journals) {
+        if (step) listening(song, t, step)
+        if (!counted && heard >= Math.min(30, (state.duration || 60) / 2)) { counted = true; recordPlay(song, state.source) }
+      }
       state.time = t
       const end = audio?.continuous ? 0 : soundOf(state.index).end || 0
       if (state.duration && (end || state.duration) - t <= PRELOAD_BEFORE) preloadNext()
@@ -463,12 +498,18 @@ function el(): AudioOutput {
     },
     duration(d) { state.duration = d || state.queue[state.index]?.duration || 0 },
     play() { state.playing = true; mediaState() },
-    pause() { state.playing = false; saveSession(); mediaState() },
+    pause() { state.playing = false; saveSession(); saveOpen(); mediaState() },
     ended() { if (endedAt !== seq) { endedAt = seq; songEnded() } },
-    slept() { if (state.sleepAt || state.sleepSong) endSleep() },
+    slept() {
+      if (!state.sleepAt && !state.sleepSong) return
+      // an output that keeps what it plays tells when it slept (`listened`): the page may only hear of this hours later
+      if (!audio?.journals) logEvent('slept', { song: state.queue[state.index] })
+      endSleep()
+    },
     output(key, name) { setEqOutput(key, name) },
     moved(key) { moved(key) },
     resumed(key, seconds, at) { resumed(key, seconds, at) },
+    listened(plays) { return Promise.all(plays.map(heardThere)).then(() => {}) },
     error(message, again) {
       const song = state.queue[state.index]
       // it was sounding and its address stopped working (a signed one that ran out during a long pause, a network
@@ -483,6 +524,7 @@ function el(): AudioOutput {
         current = null
         return
       }
+      closeListen('error')
       state.error = !song ? message : song.stream ? `No se pudo escuchar «${song.title}» desde YouTube Music: ${message}`
         : `No se pudo reproducir «${song.title}»: ${message}`
     }
@@ -493,8 +535,9 @@ function el(): AudioOutput {
 /** The song came to its end (or to the end of its sound). */
 let endedAt = -1
 function songEnded() {
+  closeListen('end')
   // the sleep timer at the end of the song: it stops here, ready to start the next one
-  if (state.sleepSong && !audio?.sleep) { restAfter(); return }
+  if (state.sleepSong && !audio?.sleep) { logEvent('slept', { song: state.queue[state.index] }); restAfter(); return }
   if (next()) return
   audio?.pause()
   state.playing = false
@@ -530,6 +573,7 @@ function extendWithRadio(): Promise<boolean> {
       if (!songs.length || state.queue !== queue) return false
       state.queue = [...queue, ...songs]
       radio.added += songs.length
+      for (const s of songs) fromRadio.add(s.key)
       return true
     })
     .catch(() => false)
@@ -773,6 +817,7 @@ let sleepTicker: ReturnType<typeof setInterval> | null = null
 /** Stops in `minutes`, or at the end of the song playing ('song'); null cancels it. */
 export function setSleep(when: number | 'song' | null) {
   const a = el()
+  if (when !== null) logEvent('sleep', { text: String(when) })
   state.sleepAt = typeof when === 'number' ? Date.now() + when * 60000 : 0
   state.sleepSong = when === 'song'
   a.setVolume(state.volume)
@@ -796,7 +841,7 @@ function sleepTick() {
   if (left === null) return
   // at the end of the song its own end stops it (ended → restAfter); at a time, here
   if (state.sleepAt && left <= 0) {
-    if (audio?.loaded && !audio.paused) audio.pause()
+    if (audio?.loaded && !audio.paused) { audio.pause(); logEvent('slept', { song: state.queue[state.index] }) }
     endSleep()
     return
   }
@@ -887,6 +932,7 @@ function moved(key: string) {
     else if (state.queue[state.index - d]?.key === key) found = state.index - d
   }
   if (found < 0) return
+  closeListen('skip')
   seq++
   current?.release?.()
   current = null
@@ -922,6 +968,93 @@ function resumed(key: string, seconds: number, at: number) {
   saveSession()
 }
 
+// ---- what is listened to (diary.ts): each song from when it starts sounding till it leaves, how long it really sounded
+// (seeks and pauses aside) and how it ended. An output that keeps what it plays itself (`journals`: Android's, which
+// goes on while the page sleeps) tells it instead (`listened` → heardThere). ----
+interface Open {
+  song: Song; at: number; ms: number; from: number; pos: number
+  shuffle: boolean; repeat: boolean; radio: boolean; offline: boolean; rate: number; source: PlaySource | null
+  /** where it sounds (the output the app says, if it says) */
+  out: string
+}
+const LISTENING = 'reproductor.listening'
+/** the song sounding now, as the diary will keep it (kept in this browser too: closing the app does not lose it) */
+let open: Open | null = null
+let openSavedAt = 0
+/** songs the radio added (they count as the radio's) */
+const fromRadio = new Set<string>()
+const online = () => typeof navigator === 'undefined' || navigator.onLine !== false
+const sleeping = () => !!(state.sleepAt || state.sleepSong)
+
+/** `song` sounded `step` more seconds, up to `t`. */
+function listening(song: Song, t: number, step: number) {
+  if (open && open.song.key !== song.key) closeListen('skip')
+  if (!open) {
+    open = { song, at: Date.now() - (step * 1000) / (state.rate || 1), ms: 0, from: Math.max(0, t - step), pos: t,
+             shuffle: state.shuffle, repeat: state.repeat, radio: fromRadio.has(song.key), offline: !online(), rate: state.rate,
+             source: state.source, out: eq.output.key }
+  }
+  open.ms += (step * 1000) / (state.rate || 1)
+  open.pos = t
+  if (!online()) open.offline = true
+  if (Date.now() - openSavedAt > 10000) saveOpen()
+}
+function saveOpen() {
+  openSavedAt = Date.now()
+  try { if (open) localStorage.setItem(LISTENING, JSON.stringify(open)); else localStorage.removeItem(LISTENING) } catch (_) {}
+}
+/** The song sounding leaves (`end`: how). */
+function closeListen(end: ListenEnd) {
+  const o = open
+  if (!o) return
+  open = null
+  saveOpen()
+  logOpen(o, end)
+}
+/** Into the diary (skipped in its last seconds counts as heard to its end). */
+function logOpen(o: Open, end: ListenEnd) {
+  const dur = o.song.duration || 0
+  if (end === 'skip' && dur && o.pos >= dur - 10) end = 'end'
+  logListen(o.song, {
+    at: Math.round(o.at), ms: o.ms, dur, from: o.from, pos: o.pos, end, shuffle: o.shuffle, repeat: o.repeat, radio: o.radio,
+    sleep: sleeping(), offline: o.offline, rate: o.rate, list: o.source?.key, listName: o.source?.name, out: o.out
+  })
+}
+// the song that was sounding when the app was closed: it ended there
+try {
+  const left = JSON.parse(localStorage.getItem(LISTENING) || 'null') as Open | null
+  localStorage.removeItem(LISTENING)
+  if (left?.song?.key) logOpen(left, 'stop')
+} catch (_) {}
+if (typeof window !== 'undefined') window.addEventListener('pagehide', saveOpen)
+
+/** A play the output kept: into the diary, and (heard long enough) the history. The song is the queue's (the nearest
+ *  to the current one), else the history's, else what the output was given of it. */
+function heardThere(p: HeardPlay): Promise<void> {
+  let song: Song | undefined
+  for (let d = 0; d <= state.queue.length && !song; d++) {
+    const after = state.queue[state.index + d]
+    const before = state.queue[state.index - d]
+    song = after?.key === p.key ? after : before?.key === p.key ? before : undefined
+  }
+  const inQueue = !!song
+  if (!song) song = mine.history.find((h) => h.song.key === p.key)?.song
+  const whole = !!song
+  if (!song) song = { key: p.key, path: '', title: p.title || '', artist: p.artist || '', album: p.album || '', cover: null, duration: p.duration || 0 }
+  if (p.type === 'slept') return logEvent('slept', { song, at: p.at })
+  const source = inQueue ? state.source : null
+  const rate = p.speed || 1
+  const kept = logListen(song, {
+    at: p.at, ms: p.ms, dur: song.duration || p.duration || 0, from: p.from, pos: p.pos, end: p.end, shuffle: state.shuffle,
+    repeat: state.repeat, radio: fromRadio.has(p.key), sleep: !!p.sleep, offline: !online(), rate, list: source?.key, listName: source?.name,
+    out: p.out, dark: p.dark
+  })
+  // one the page cannot rebuild does not go into the history (it could not be played from there)
+  const length = song.duration || p.duration || 60
+  if (whole && (p.ms / 1000) * rate >= Math.min(30, length / 2)) recordPlay(song, source, p.at)
+  return kept
+}
+
 /** Plays the queue's song `i`; true once it sounds (false: it failed, or the user moved on meanwhile). */
 async function playAt(i: number): Promise<boolean> {
   let song = state.queue[i]
@@ -929,6 +1062,8 @@ async function playAt(i: number): Promise<boolean> {
   const a = el()
   // where it was left; a long one, where it was left last time; else where its sound starts (its silence skipped)
   const from = (i === state.index ? resumeAt : 0) || keptPosition(song) || soundOf(i).start || 0
+  // the same song asked again (its address ran out) goes on as the same play
+  if (!(i === state.index && open?.song.key === song.key)) closeListen('skip')
   resumeAt = 0
   state.index = i
   state.time = from
@@ -1088,6 +1223,7 @@ export function currentSession(max = 1000): Session | null {
  *  Resolves whether it sounds (with `play`; the reason is in `player.error`). */
 export async function startSession(s: Session, play = true): Promise<boolean> {
   if (!s?.queue?.[s.index]) { state.error = 'No llegó ninguna canción que reproducir'; return false }
+  closeListen('skip')
   seq++
   state.queue = s.queue
   state.shuffle = !!s.shuffle
@@ -1105,6 +1241,7 @@ export async function startSession(s: Session, play = true): Promise<boolean> {
 
 /** Leaving the app: silence, and give back the last song's URL. */
 export function stop() {
+  closeListen('stop')
   seq++
   resumeAt = state.time   // back in the app, the play goes on from here
   saveSession()
