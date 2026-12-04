@@ -199,6 +199,8 @@
     <PlayerBar class="rp-bar" />
     <!-- «Tu banda sonora»: over everything, as stories -->
     <YearStory v-if="view.v === 'year'" :key="`${view.year}${view.demo ? 'd' : ''}`" :year="view.year" :demo="view.demo" />
+    <!-- the karaoke's stage, over everything when this window is the stage (one screen) -->
+    <EscenarioView v-if="escenario && escenario.state.fase !== 'cerrado' && !escenario.fuera" :escenario="escenario" cola />
     <!-- a phone: the main pages as tabs at the bottom (a page opened from one keeps it lit) -->
     <nav v-if="phone" class="rp-tabbar" aria-label="Secciones">
       <a v-for="t in tabs" :key="t.key" href="#" :class="{ on: tab === t.key }" @click.prevent="openTab(t)">
@@ -246,7 +248,7 @@ import { createList, mine } from '../lib/mine'
 import { coversOf } from '../lib/listcover'
 import { Soundlift, soundliftState } from '../lib/soundlift'
 import { isAudioName, isBusy, libraryArtists, releaseSongs, type Song } from '../lib/library'
-import { nowPlaying, play, setLocalizer, setRadio, setResolver, setSourceOf } from '../lib/player'
+import { nowPlaying, pause as pausePlayer, play, setLocalizer, setRadio, setResolver, setSourceOf } from '../lib/player'
 import { localizer } from '../lib/localize'
 import { radioSongs } from '../lib/radio'
 import { listKey } from '../lib/sources'
@@ -292,7 +294,9 @@ import SongInfoPanel from './SongInfoPanel.vue'
 import MiniPlayer from './MiniPlayer.vue'
 import DeviceDownloadView from './DeviceDownloadView.vue'
 import KaraokeView from '../karaoke/KaraokeView.vue'
-import { MESA, Mesa, letraDe } from '../karaoke/mesa'
+import { MESA, Mesa } from '../karaoke/mesa'
+import { ESCENARIO, Escenario, type PantallasKaraoke } from '../karaoke/escenario'
+import EscenarioView from '../karaoke/EscenarioView.vue'
 import { lyricsOf } from '../lib/lyrics'
 import type { KaraokeProcesado } from '../karaoke/procesado'
 
@@ -342,6 +346,8 @@ const props = defineProps<{
   miniWindow?: MiniWindow
   /** an app that does the karaoke (the desktop's): its heavy work, which the karaoke's queue feeds */
   karaoke?: KaraokeProcesado | null
+  /** how the app puts the karaoke's stage on screen (another window on the TV, the whole screen) */
+  karaokePantallas?: PantallasKaraoke | null
 }>()
 
 const server = !!props.api
@@ -652,9 +658,12 @@ const library = reactive({ artists: allArtists, albums, lists, folders: computed
 // the karaoke: its table (who sings, the queue, what was sung), kept on this device; its queue, prepared by the app
 const mesa = props.karaoke ? new Mesa(props.karaoke, {
   url: async (c) => (await files.play(c as Song)).url,
-  letra: async (c) => letraDe(await lyricsOf(c as Song, { api: server && !pocket ? api : null, device }))
+  letra: (c) => lyricsOf(c as Song, { api: server && !pocket ? api : null, device })
 }) : null
 if (mesa) provide(MESA, mesa)
+// its stage: on the TV (a window of its own) or over this one; the music that was playing, paused
+const escenario = mesa ? new Escenario(mesa, props.karaokePantallas || null, { antes: () => pausePlayer() }) : null
+if (escenario) provide(ESCENARIO, escenario)
 provide(STORE, { api, server, pocket, device, engine, offline, memo, musicRoot, cloudName, where, here, cloud, files, openFetch: props.openFetch || null, mini: props.miniWindow || null, library, state, refreshFollows, refreshPlaylists, refreshDownloads, go, view, notify, sl, remove })
 
 // ---- folders of the music root (the music that is not by followed artist yet) ----

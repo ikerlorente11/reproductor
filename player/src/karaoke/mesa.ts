@@ -6,6 +6,7 @@
 import { inject, reactive, watch, type InjectionKey } from 'vue'
 import type { Song } from '../lib/library.ts'
 import type { KaraokeProcesado, Pedido } from './procesado.ts'
+import type { Linea } from './actuacion.ts'
 
 /** solo: one sings; duelo: two sing the whole song, each a round, and the best wins; dueto: the song shared out */
 export type Modo = 'solo' | 'duelo' | 'dueto'
@@ -39,8 +40,15 @@ export interface Turno extends Forma {
   id: string
   cancion: CancionMesa
   letra?: Letra
+  /** its lyrics, kept with it so the stage needs nothing else (another window, no server): line by line (the hand-made
+   *  shift applied) or only the text */
+  lineas?: Linea[] | null
+  texto?: string | null
   alta: number
 }
+
+/** A song's lyrics as the app finds them (the player's Lyrics): line by line, the text, and a shift (+: later). */
+export interface LetraHallada { synced?: Linea[] | null; plain?: string | null; offset?: number }
 
 /** A song sung (or left halfway: cancelled). */
 export interface Actuacion extends Forma {
@@ -56,12 +64,15 @@ export interface Actuacion extends Forma {
 export interface Almacen {
   get(): string | null
   set(value: string): void
+  /** another window changed it (the stage on the other screen): what it holds now */
+  escuchar?(fn: (value: string | null) => void): void
 }
 
 const CLAVE = 'reproductor.karaoke.mesa'
 const localAlmacen: Almacen = {
   get: () => { try { return localStorage.getItem(CLAVE) } catch (_) { return null } },
-  set: (v) => { try { localStorage.setItem(CLAVE, v) } catch (_) {} }
+  set: (v) => { try { localStorage.setItem(CLAVE, v) } catch (_) {} },
+  escuchar: (fn) => { try { addEventListener('storage', (e) => { if (e.key === CLAVE) fn(e.newValue) }) } catch (_) {} }
 }
 
 /** Each participant's colour, the first one free (then again from the start). */
@@ -125,34 +136,42 @@ export class Mesa {
   })
   readonly procesado: KaraokeProcesado | null
   private readonly url: (c: CancionMesa) => Promise<string>
-  private readonly letra: ((c: CancionMesa) => Promise<Letra>) | null
+  private readonly letra: ((c: CancionMesa) => Promise<Letra | LetraHallada>) | null
   private readonly almacen: Almacen
   private readonly urls = new Map<string, string>()
 
   /**
    * `procesado`: the heavy work (none: the table alone, as in the tests); `url`: where a song plays from (the app's
-   * Files.play); `letra`: what lyrics a song has (each song of the queue is asked once, to say so).
+   * Files.play); `letra`: a song's lyrics (each song of the queue is asked once, to say so and keep them with it).
+   * `alimentar: false`: the queue is not sent to the heavy work (the stage's window: the table's does it).
    */
-  constructor(procesado: KaraokeProcesado | null, o: { url: (c: CancionMesa) => Promise<string>; letra?: (c: CancionMesa) => Promise<Letra>; almacen?: Almacen }) {
+  constructor(procesado: KaraokeProcesado | null, o: { url: (c: CancionMesa) => Promise<string>; letra?: (c: CancionMesa) => Promise<Letra | LetraHallada>;
+                                                      almacen?: Almacen; alimentar?: boolean }) {
     this.procesado = procesado
     this.url = o.url
     this.letra = o.letra || null
     const almacen = this.almacen = o.almacen || localAlmacen
+    this.cargar(almacen.get())
+    // the other window's changes (the stage registers what was sung; the table, the queue)
+    almacen.escuchar?.((v) => { this.cargar(v); this.mirarLetras() })
+    watch(() => this.state, () => this.guardar(), { deep: true })
+    this.mirarLetras()
+    if (procesado && o.alimentar !== false) {
+      // the queue's songs, to the heavy work at each change (and once the pack is installed)
+      watch(() => [pendientes(this.state.cola).map((c) => c.key).join('\n'), !!procesado.state.status?.installed], () => this.enviar())
+      procesado.refresh().then(() => this.enviar()).catch(() => {})
+    }
+  }
+
+  private cargar(json: string | null) {
     try {
-      const kept = JSON.parse(almacen.get() || 'null')
+      const kept = JSON.parse(json || 'null')
       if (kept) {
         this.state.participantes = Array.isArray(kept.participantes) ? kept.participantes : []
         this.state.cola = Array.isArray(kept.cola) ? kept.cola : []
         this.state.historico = Array.isArray(kept.historico) ? kept.historico : []
       }
     } catch (_) {}
-    watch(() => this.state, () => this.guardar(), { deep: true })
-    this.mirarLetras()
-    if (procesado) {
-      // the queue's songs, to the heavy work at each change (and once the pack is installed)
-      watch(() => [pendientes(this.state.cola).map((c) => c.key).join('\n'), !!procesado.state.status?.installed], () => this.enviar())
-      procesado.refresh().then(() => this.enviar()).catch(() => {})
-    }
   }
 
   private guardar() {
@@ -180,11 +199,12 @@ export class Mesa {
   }
 
   private preguntadas = new Set<string>()
-  /** Whether the queue's songs have lyrics (it can be sung all the same: the queue says so). */
+  /** The queue's songs' lyrics: whether they have them (it can be sung all the same: the queue says so) and which. */
   private async mirarLetras() {
     if (!this.letra) return
     for (const t of this.state.cola) {
-      if (t.letra || this.preguntadas.has(t.id)) continue
+      const sabida = t.letra && (t.letra === 'no' || t.lineas !== undefined || t.texto !== undefined)
+      if (sabida || this.preguntadas.has(t.id)) continue
       this.preguntadas.add(t.id)
       try { this.ponerLetra(t.id, await this.letra(t.cancion)) } catch (_) { this.preguntadas.delete(t.id) }
     }
@@ -250,7 +270,16 @@ export class Mesa {
   }
   /** Whether it can be sung: as many singers as it takes. */
   completo(t: Forma): boolean { return t.cantantes.length === CANTANTES[t.modo] }
-  ponerLetra(id: string, letra: Letra) { const t = this.turno(id); if (t) t.letra = letra }
+  /** A song's lyrics: only what kind (`Letra`) or the lyrics themselves, kept with it. */
+  ponerLetra(id: string, letra: Letra | LetraHallada) {
+    const t = this.turno(id)
+    if (!t) return
+    if (typeof letra === 'string') { t.letra = letra; return }
+    t.letra = letraDe(letra)
+    const desfase = letra.offset || 0
+    t.lineas = letra.synced?.length ? letra.synced.map((l) => ({ t: Math.max(0, l.t + desfase), text: l.text })) : null
+    t.texto = !t.lineas && letra.plain ? letra.plain : null
+  }
 
   // ---- the history ----
   /** A song of the queue sung (or left halfway): out of the queue, into the history. */

@@ -6,7 +6,38 @@
         <h1 class="rk-hero-title">Karaoke</h1>
         <span class="rk-hero-sub">{{ resumen }}</span>
       </span>
+      <button v-if="escenario && escenario.state.fase === 'cerrado'" class="rk-cantar" :disabled="!mesa.state.cola.length"
+              :title="mesa.state.cola.length ? 'Abre el escenario: en la tele si hay otra pantalla, si no aquí a pantalla completa' : 'Primero, algo en la cola'"
+              @click="escenario.abrir()">
+        <i class="rp-i rp-i-play" aria-hidden="true"></i> ¡A cantar!
+      </button>
     </header>
+
+    <!-- the stage on the other screen: what it is doing, and its remote control -->
+    <section v-if="escenario?.fuera && escenario.state.fase !== 'cerrado'" class="rk-mando">
+      <span class="rk-mando-luz" aria-hidden="true"></span>
+      <span class="rk-mando-text">
+        <small>En el escenario · {{ FASES[escenario.state.fase] }}</small>
+        <strong v-if="escenario.state.turno" class="rp-ellipsis">
+          {{ escenario.state.cantan.map((id) => mesa.nombre(id)).join(' y ') }} · «{{ escenario.state.turno.cancion.title }}»
+          <template v-if="escenario.state.fase === 'cantando' && escenario.state.duracion"> · {{ fmtTime(escenario.state.tiempo) }} de {{ fmtTime(escenario.state.duracion) }}</template>
+          <template v-else-if="escenario.state.cuenta"> · empieza en {{ escenario.state.cuenta }} s</template>
+          <template v-else-if="escenario.state.preparando != null"> · preparándose ({{ Math.round(escenario.state.preparando * 100) }} %)</template>
+        </strong>
+        <strong v-else>La cola está vacía</strong>
+        <small v-if="escenario.state.error" class="rk-mal">{{ escenario.state.error }}</small>
+        <small v-if="escenario.state.sinMicro" class="rk-mal">{{ escenario.state.micro }}</small>
+      </span>
+      <span class="rk-mando-acciones">
+        <button v-if="escenario.state.cuenta" class="rp-btn rp-primary" @click="escenario.ya()">¡Ya!</button>
+        <button v-if="escenario.state.fase === 'fin'" class="rp-btn rp-primary" @click="escenario.ya()">Siguiente</button>
+        <button v-if="(escenario.state.fase === 'siguiente' || escenario.state.fase === 'cargando') && escenario.state.ronda === 0" class="rp-btn" @click="escenario.saltar()">Pasarla al final</button>
+        <label class="rk-mando-vol" title="Volumen"><i class="rp-i rp-i-volume" aria-hidden="true"></i>
+          <input type="range" min="0" max="1" step="0.01" :value="escenario.state.volumen" aria-label="Volumen" @change="escenario.volumen(+($event.target as HTMLInputElement).value)" />
+        </label>
+        <button class="rp-btn" :title="escenario.state.fase === 'cantando' ? 'La canción queda en el histórico como cancelada' : ''" @click="escenario.salir()">Cerrar el escenario</button>
+      </span>
+    </section>
 
     <section v-if="procesado && !instalado" class="rk-paquete">
       <template v-if="procesado.state.installing">
@@ -43,6 +74,8 @@
 import { computed, onMounted } from 'vue'
 import { useStore } from '../lib/store'
 import { useMesa } from './mesa'
+import { useEscenario, type Fase } from './escenario'
+import { fmtTime } from '../lib/library'
 import ColaKaraoke from './ColaKaraoke.vue'
 import ParticipantesKaraoke from './ParticipantesKaraoke.vue'
 import HistoricoKaraoke from './HistoricoKaraoke.vue'
@@ -51,6 +84,8 @@ import './karaoke.css'
 const props = defineProps<{ tab?: string }>()
 const { go } = useStore()
 const mesa = useMesa()
+const escenario = useEscenario()
+const FASES: Record<Fase, string> = { cerrado: '', vacia: 'esperando canciones', siguiente: 'siguiente', cargando: 'cargando', cantando: 'cantando', fin: 'aplausos' }
 const procesado = mesa.procesado
 
 const TABS = [

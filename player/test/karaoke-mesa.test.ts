@@ -79,4 +79,27 @@ assert.deepEqual(ajustarCantantes('dueto', ['a', 'b', 'c'], new Set(['a', 'c']))
 assert.equal(letraDe({ synced: [{}], plain: 'x' }), 'sincronizada')
 assert.equal(letraDe({ synced: null, plain: 'x' }), 'texto')
 assert.equal(letraDe(null), 'no')
+
+// the lyrics, kept with the song of the queue (the stage needs nothing else): the hand-made shift applied
+const conLetra = new Mesa(null, { url: async (c) => c.key, almacen: { get: () => null, set: () => {} },
+  letra: async (c) => (c.key === 'texto' ? { synced: null, plain: 'una\ndos', offset: 0 } : { synced: [{ t: 1, text: 'hola' }, { t: 5, text: 'adiós' }], plain: 'hola\nadiós', offset: -1.5 }) })
+const ta = conLetra.anadir(cancion('sinc'), { modo: 'solo', cantantes: [], voz: false, diversion: false })
+const tb = conLetra.anadir(cancion('texto'), { modo: 'solo', cantantes: [], voz: false, diversion: false })
+await new Promise((r) => setTimeout(r, 0))
+assert.equal(conLetra.turno(ta.id)!.letra, 'sincronizada')
+assert.deepEqual(conLetra.turno(ta.id)!.lineas, [{ t: 0, text: 'hola' }, { t: 3.5, text: 'adiós' }])
+assert.equal(conLetra.turno(tb.id)!.letra, 'texto')
+assert.equal(conLetra.turno(tb.id)!.lineas, null)
+assert.equal(conLetra.turno(tb.id)!.texto, 'una\ndos')
+
+// another window changed it (the stage registered a song): this one follows
+let avisar: (v: string | null) => void = () => {}
+let compartido: string | null = null
+const comun: Almacen = { get: () => compartido, set: (v) => { compartido = v }, escuchar: (fn) => { avisar = fn } }
+const aqui = new Mesa(null, { url: async (c) => c.key, almacen: comun })
+aqui.crear('Eva')
+await nextTick()
+avisar(JSON.stringify({ participantes: [], cola: [], historico: [{ id: 'x' }] }))
+assert.equal(aqui.state.participantes.length, 0)
+assert.equal(aqui.state.historico.length, 1)
 console.log('karaoke-mesa: ok')

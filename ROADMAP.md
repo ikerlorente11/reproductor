@@ -206,10 +206,21 @@ Resultados en `karaoke/fase0/LEEME.md`.
 - Sin probar aún: añadir una canción del catálogo de verdad (hace falta el motor arrancado) y una sin letra.
 
 ### Fase 3: Escenario (la tele)
-- [ ] **Una o dos pantallas**: con una sola, el Escenario ocupa la tele y la cola se abre encima sin cortar la canción;
-  con dos, el Escenario en la tele y la Mesa en el monitor del PC (estado compartido por eventos de Tauri).
-- [ ] «Siguiente: X canta Y» con cuenta atrás; la letra grande sincronizada, las barras de notas que avanzan y la
+- [x] **Una o dos pantallas**: con una sola, el Escenario ocupa la tele y la cola se abre encima sin cortar la canción;
+  con dos, el Escenario en la tele y la Mesa en el monitor del PC (estado compartido por eventos de Tauri). → «¡A
+  cantar!» en la Mesa; con otra pantalla, una ventana `escenario` a pantalla completa en la más grande de las otras, y
+  la Mesa queda de mando (cuenta atrás, pasar al final, volumen, cerrar). La cola, en el `localStorage` de las dos
+  ventanas (cada una sigue los cambios de la otra); la letra se guarda con cada canción de la cola, así el Escenario no
+  necesita servidor.
+- [x] «Siguiente: X canta Y» con cuenta atrás; la letra grande sincronizada, las barras de notas que avanzan y la
   línea de tu voz encima. Sin barra de reproductor ni controles: solo el volumen y salir (la actuación va al histórico como cancelada).
+  → `player/src/karaoke/`: `escenario.ts` (el bucle de canciones y rondas; instrumental y voz en Web Audio, con el
+  mismo reloj que el micro), `micro.ts` (el YIN de la fase 0 en un `AudioWorklet`), `melodia.ts` (notas a partir del
+  tono cada 10 ms; tu voz, a la octava de la nota) y `actuacion.ts` (las partes: el duelo en dos rondas con un micro,
+  el dueto repartido por estrofas y el estribillo para los dos). La letra sin sincronizar se reparte por la canción.
+  Probado en el navegador con una canción sintética y un «cantante perfecto» (solo, duelo, dueto, salir a medias).
+- Sin probar aún: en la app de verdad (con la tele por HDMI, el permiso del micro en WebView2 y una canción procesada).
+  Al acabar, la actuación entra en el histórico sin nota (la pone la fase 4).
 
 ### Fase 4: puntuación y juego
 - [ ] Puntuación de miles (máximo 10 000), sin niveles de dificultad: tono (sin tener en cuenta la octava), ritmo y
