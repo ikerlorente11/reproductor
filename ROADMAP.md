@@ -177,15 +177,18 @@ Resultados en `karaoke/fase0/LEEME.md`.
   separada en lugar del micro, 97 % de afinación; falta cantar de verdad y medir el retraso altavoz → micro.
 
 ### Fase 1: paquete karaoke y cola de procesado
-- [ ] **Paquete aparte** (releases `karaoke-v*`, como el motor): se descarga al entrar al karaoke la primera vez y va
+- [x] **Paquete aparte** (releases `karaoke-v*`, como el motor): se descarga al entrar al karaoke la primera vez y va
   en su propio proceso. Por canción deja en `<app data>/karaoke/<clave>/` la instrumental y la voz (`opus`), la
   melodía (`melodia.json`: tono cada 10 ms y notas segmentadas) y `meta.json` (versión del modelo: si cambia, se
-  rehace).
-- [ ] **Cola de procesado** que sigue a la de canto: pendiente → descargando (catálogo con soundlift, nube) →
+  rehace). → `karaoke/paquete/` (`karaoke.exe procesar`: PyAV, numpy, onnxruntime-directml, SwiftF0; ~130 MB).
+  Falta publicar la release `karaoke-v0.1.0`.
+- [x] **Cola de procesado** que sigue a la de canto: pendiente → descargando (catálogo con soundlift, nube) →
   separando (%) → analizando → lista / error. Siempre la primera que toca cantar; al reordenar la cola, se reordena
-  también. Tiempo estimado por canción, medido en ese PC.
-- [ ] **Caché** con límite: 5 GB (unas 500 canciones, ~10 MB cada una entre instrumental y voz), y nunca más del
-  10 % del espacio libre del disco. Al llenarse se borra lo que hace más tiempo que no se canta; vaciarla en Ajustes.
+  también. Tiempo estimado por canción, medido en ese PC. → `karaoke.rs` en el escritorio (la canción se trae de
+  la URL con la que suena: archivo, nube, YouTube, servidor de música) y `KaraokeProcesado` en `player/src/karaoke/`.
+- [x] **Caché** con límite: 5 GB (unas 500 canciones, ~10 MB cada una entre instrumental y voz), y nunca más del
+  10 % del espacio libre del disco. Al llenarse se borra lo que hace más tiempo que no se canta; vaciarla en Ajustes
+  (Ajustes › Karaoke, con el límite a elegir entre 2, 5, 10 y 20 GB).
 
 ### Fase 2: Mesa (preparar la fiesta)
 - [ ] Entrada al modo karaoke. **Participantes** guardados en este PC con su historial (nombre, color, avatar), para
