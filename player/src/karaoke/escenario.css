@@ -131,3 +131,5 @@
 .rke-sesion-pos { font-weight: 900; opacity: .6; }
 .rke-sesion b { font-variant-numeric: tabular-nums; }
 .rke-sesion small { opacity: .6; }
+
+.rke-consejo { margin: 0; max-width: 760px; padding: 8px 16px; border-radius: 12px; background: rgba(255, 176, 32, .14); color: #ffd27a; font-size: .95em; }

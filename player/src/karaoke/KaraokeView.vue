@@ -62,6 +62,14 @@
       </template>
     </section>
 
+    <p v-if="escenario" class="rk-calibrado rp-small">
+      <i class="rp-i rp-i-volume" aria-hidden="true"></i>
+      <template v-if="calibrado != null">Sonido calibrado: {{ calibrado }} ms.</template>
+      <template v-else>Sonido sin calibrar: la voz puede ir un poco desfasada de lo que se oye.</template>
+      <button class="rp-btn rp-small" @click="calibrando = true">Calibrar el sonido</button>
+    </p>
+    <CalibrarDialog v-if="calibrando" @cerrar="cerrarCalibrar" />
+
     <nav class="rk-tabs" aria-label="Partes del karaoke">
       <button v-for="t in TABS" :key="t.key" :class="['rk-tab', { on: tab === t.key }]" :aria-current="tab === t.key ? 'page' : undefined" @click="abrir(t.key)">
         <i :class="['rp-i', t.icon]" aria-hidden="true"></i> {{ t.nombre }}
@@ -77,7 +85,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useStore } from '../lib/store'
 import { fmtPuntos, useMesa } from './mesa'
 import { useEscenario, type Fase } from './escenario'
@@ -86,12 +94,19 @@ import ColaKaraoke from './ColaKaraoke.vue'
 import ParticipantesKaraoke from './ParticipantesKaraoke.vue'
 import HistoricoKaraoke from './HistoricoKaraoke.vue'
 import RecordsKaraoke from './RecordsKaraoke.vue'
+import CalibrarDialog from './CalibrarDialog.vue'
+import { retrasoGuardado } from './calibracion'
 import './karaoke.css'
 
 const props = defineProps<{ tab?: string }>()
 const { go } = useStore()
 const mesa = useMesa()
 const escenario = useEscenario()
+/** the sound's delay measured on this computer (ms) */
+const leerCalibrado = () => { const r = retrasoGuardado(); return r ? Math.round(r.s * 1000) : null }
+const calibrado = ref(leerCalibrado())
+const calibrando = ref(false)
+function cerrarCalibrar() { calibrando.value = false; calibrado.value = leerCalibrado() }
 const FASES: Record<Fase, string> = { cerrado: '', vacia: 'esperando canciones', siguiente: 'siguiente', cargando: 'cargando', cantando: 'cantando', fin: 'aplausos' }
 const procesado = mesa.procesado
 

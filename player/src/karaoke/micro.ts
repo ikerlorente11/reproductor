@@ -27,13 +27,27 @@ class Yin extends AudioWorkletProcessor {
     this.step = Math.max(1, Math.round(sampleRate / TARGET_RATE))
     this.rate = sampleRate / this.step
     this.buf = new Float32Array(WIN)
-    this.filled = 0; this.sinceHop = 0; this.acc = 0; this.accN = 0
+    this.filled = 0; this.sinceHop = 0; this.acc = 0; this.accN = 0; this.quiet = 0
     this.d = new Float32Array(Math.ceil(this.rate / FMIN) + 2)
   }
   process(inputs) {
     const ch = inputs[0] && inputs[0][0]
-    if (!ch) return true
+    // no input (the browser stops passing silence along): it is quiet too
+    if (!ch) { this.quiet += 128; return true }
     for (let i = 0; i < ch.length; i++) {
+      // a sharp sound after a silence (the calibration's clicks), to the sample: loud within 20 ms of rising out of at
+      // least 0.15 s of quiet (its rise does not count as noise breaking the quiet)
+      const amp = Math.abs(ch[i])
+      if (amp < 0.02) { this.quiet++; this.rise = 0 }
+      else {
+        if (!this.rise) this.before = this.quiet
+        this.rise = (this.rise || 0) + 1
+        this.quiet = 0
+        if (amp > 0.08 && this.before > 0.15 * sampleRate && this.rise < 0.02 * sampleRate) {
+          this.port.postMessage({ onset: currentTime + i / sampleRate })
+          this.before = 0
+        }
+      }
       this.acc += ch[i]
       if (++this.accN < this.step) continue
       const v = this.acc / this.accN
@@ -90,8 +104,9 @@ export class Micro {
     this.nombre = nombre
   }
 
-  /** Opens `entrada` (the default microphone if none) on `ctx`'s clock; each measure goes to `fn`. */
-  static async abrir(ctx: AudioContext, fn: (m: Medida) => void, entrada?: MicInput): Promise<Micro> {
+  /** Opens `entrada` (the default microphone if none) on `ctx`'s clock; each measure goes to `fn`, and each sharp sound
+   *  after a silence (a click) to `golpe`, with its time. */
+  static async abrir(ctx: AudioContext, fn: (m: Medida) => void, entrada?: MicInput, golpe?: (t: number) => void): Promise<Micro> {
     if (!cargados.has(ctx)) {
       const url = URL.createObjectURL(new Blob([YIN], { type: 'text/javascript' }))
       try { await ctx.audioWorklet.addModule(url) } finally { URL.revokeObjectURL(url) }
@@ -104,7 +119,7 @@ export class Micro {
     })
     const fuente = ctx.createMediaStreamSource(stream)
     const yin = new AudioWorkletNode(ctx, 'rk-yin', { channelCount: 1, channelCountMode: 'explicit' })
-    yin.port.onmessage = ({ data }) => fn(data as Medida)
+    yin.port.onmessage = ({ data }) => { if (data.onset !== undefined) golpe?.(data.onset); else fn(data as Medida) }
     const nodos: AudioNode[] = [fuente, yin]
     const canal = entrada?.channel || 0
     if (canal > 0 && fuente.channelCount > canal) {

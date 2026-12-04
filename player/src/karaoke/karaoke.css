@@ -150,3 +150,11 @@
 .rk-podio li .rk-dot { width: 32px; height: 32px; font-size: 15px; }
 .rk-podio-pos { font-size: 22px; font-weight: 900; color: var(--rp-muted); min-width: 18px; }
 .rk-podio li:first-child .rk-podio-pos { color: #d9a400; }
+
+/* the sound's calibration */
+.rk-calibrado { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -6px 0 0; color: var(--rp-muted); }
+.rk-calibrar { max-width: 560px; }
+.rk-calibrar p { line-height: 1.5; }
+.rk-pasos { margin: 0 0 6px; padding-left: 20px; display: grid; gap: 4px; }
+.rk-midiendo { display: flex; align-items: center; gap: 8px; font-weight: 650; }
+.rk-ok-texto { color: var(--rp-accent-2); font-weight: 650; }

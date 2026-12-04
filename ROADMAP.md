@@ -240,8 +240,21 @@ Resultados en `karaoke/fase0/LEEME.md`.
   contra entera, dueto). Falta cantar de verdad: con voz humana puede hacer falta ajustar los umbrales.
 
 ### Fase 5: pulido
-- [ ] Calibración del retraso (la tele por HDMI suma 50–150 ms) y alineación automática de la voz con la referencia.
-- [ ] Corregir solo el desfase del LRC con la voz separada; resaltado palabra a palabra.
+- [x] Calibración del retraso (la tele por HDMI suma 50–150 ms) y alineación automática de la voz con la referencia.
+  → «Calibrar el sonido» en la Mesa (`calibracion.ts`): 8 clics por los altavoces o la tele, el micro los oye (un golpe
+  tras un silencio, en el mismo `AudioWorklet` del tono) y se guarda en el PC la mediana de la ida y vuelta. El
+  Escenario la quita a la voz y, como la tele tarda más de lo que el navegador sabe, también mueve la letra y las notas
+  a lo que se oye. Lo que quede lo encuentra la puntuación durante la canción: cada nota se busca alrededor del desfase
+  de las últimas notas cantadas (hasta ±250 ms) y el ritmo se mide contra ese desfase, no contra el de cada nota. Solo
+  dentro de la canción: no se aprende para siempre, para no acabar perdonando a quien siempre entra tarde. Sin
+  calibrar, el Escenario lo aconseja en «Siguiente».
+- [x] Corregir solo el desfase del LRC con la voz separada; resaltado palabra a palabra. → `letra.ts`: el desfase
+  (±2,5 s) que acerca el comienzo de las líneas a las entradas de la voz separada; solo si se nota (al menos 0,15 s y
+  una décima más cerca de media), y el Escenario dice «letra ajustada +0,6 s». Casi ninguna letra trae tiempos por
+  palabra: el relleno avanza mientras la voz separada canta la línea, repartido por sílabas, y se para en los silencios.
+- Probado en el navegador simulando la sala (lo que suena llega al micro 120 o 300 ms después): la calibración da el
+  retraso más ~20 ms del propio micro; con una tele de 300 ms calibrada, 9.998; sin calibrar y llegando 240 ms tarde,
+  9.844 (la alineación lo encuentra en las primeras notas). Falta probarlo con la tele y el micro de verdad.
 
 ### Pendiente
 - [ ] Duelo y dueto a la vez con dos micros (la lógica ya preparada en las fases 2 y 4).

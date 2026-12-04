@@ -16,6 +16,8 @@ import type { Desglose, Mesa, Turno } from './mesa.ts'
 import { Marcador, type Nivel, type Resultado } from './puntuacion.ts'
 import type { CancionKaraoke } from './procesado.ts'
 import { avance } from './procesado.ts'
+import { ENTRADA, retrasoGuardado } from './calibracion.ts'
+import { desfaseLetra } from './letra.ts'
 
 export type Fase =
   /** not open */
@@ -66,6 +68,10 @@ export interface Vista {
   record: { puntos: number; quien: string } | null
   /** when the stage opened: the session's scoreboard counts from here */
   sesionDesde: number
+  /** how much the lyrics were moved to fit the voice (seconds; 0: they fitted) */
+  ajusteLetra: number
+  /** the sound's delay calibrated on this computer (ms), if it was */
+  calibrado: number | null
 }
 
 /** Messages between the table's window and the stage's. */
@@ -155,7 +161,8 @@ export class Escenario {
   readonly state: Vista = reactive({
     fase: 'cerrado' as Fase, turno: null, ronda: 0, rondas: 0, cantan: [], cuenta: null, preparando: null, error: '',
     tiempo: 0, duracion: 0, ...prefs(), micro: '', sinMicro: false, bloqueado: false,
-    puntua: false, marcador: {}, aviso: null, resultados: {}, record: null, sesionDesde: Date.now()
+    puntua: false, marcador: {}, aviso: null, resultados: {}, record: null, sesionDesde: Date.now(),
+    ajusteLetra: 0, calibrado: null
   })
   /** open on the other screen: this one only says what to do */
   fuera = false
@@ -338,6 +345,8 @@ export class Escenario {
       this.state.marcador = {}
       this.state.aviso = null
       this.state.puntua = !turno.diversion
+      const cal = retrasoGuardado()
+      this.state.calibrado = cal ? Math.round(cal.s * 1000) : null
       const r = this.mesa.records()[turno.cancion.key]
       this.state.record = r ? { puntos: r.puntos, quien: r.quien } : null
       const cancion = await this.lista(turno, vivo)
@@ -461,7 +470,17 @@ export class Escenario {
     const ns = notas(mel)
     const calidad = new Float32Array(ns.length).fill(NaN)
     const duracion = inst.duration
-    const { lineas, aproximada } = lineasDe(turno, duracion)
+    const ajuste = lineasDe(turno, duracion)
+    const aproximada = ajuste.aproximada
+    let lineas = ajuste.lineas
+    // the lyrics fitted to the voice: a shift of the whole of them, when the lines clearly start off it
+    const desfase = !aproximada && lineas.length ? desfaseLetra(lineas, mel.f0, mel.hop || 0.01) : 0
+    if (desfase) lineas = lineas.map((l) => ({ t: Math.max(0, l.t + desfase), text: l.text }))
+    this.state.ajusteLetra = desfase
+    // the delay calibrated (read at each song: it may have been calibrated meanwhile)
+    const r = retrasoGuardado()
+    this.retrasoS = r ? r.s : null
+    this.state.calibrado = r ? Math.round(r.s * 1000) : null
     if (!vivo()) return
     this.sonido = { inst, voz, meta: c.meta }
     this.partitura = markRaw({ notas: ns, tono: suavizada(mel), hop: mel.hop || 0.01, rango: rango(ns), lineas, aproximada, rondas: rondas(turno, lineas, [MICRO_DEFECTO]), calidad })
@@ -475,7 +494,7 @@ export class Escenario {
       this.micro = await Micro.abrir(ctx, (m) => {
         if (this.state.fase !== 'cantando' || !this.sonando) return
         // the moment of the song the singer sang it: the window's centre, less what the sound takes to come out
-        const t = m.t - CENTRO_VENTANA - this.salida() - this.inicio
+        const t = m.t - CENTRO_VENTANA - this.retraso() - this.inicio
         const tono = m.f0 > 0 && m.rms >= RMS_MIN ? midi(m.f0) : NaN
         this.voz.push({ t, m: tono })
         const g = this.grabacion
@@ -489,6 +508,21 @@ export class Escenario {
       this.state.sinMicro = true
       this.state.micro = err?.name === 'NotAllowedError' ? 'El micro no tiene permiso' : err?.name === 'NotFoundError' ? 'No hay ningún micro' : `Sin micro: ${err?.message || err}`
     }
+  }
+
+  /** the round trip calibrated (s), if it was */
+  private retrasoS: number | null = null
+
+  /** From the audio clock to the microphone hearing what was sung over it: calibrated, or what the browser says the
+   *  speakers take plus a microphone's usual. */
+  private retraso(): number {
+    return this.retrasoS ?? this.salida() + ENTRADA
+  }
+
+  /** What the speakers take, as heard: from the calibration when there is one (a TV by HDMI takes more than the
+   *  browser knows), so the lyrics and the notes go with what is heard. */
+  private salidaOida(): number {
+    return this.retrasoS != null ? Math.max(this.salida(), this.retrasoS - ENTRADA) : this.salida()
   }
 
   /** What the sound takes from the audio clock to the speakers (seconds). */
@@ -597,7 +631,7 @@ export class Escenario {
   /** The second of the song heard now (what the speakers give out). */
   tiempo(): number {
     if (!this.ctx || !this.sonando || this.state.fase !== 'cantando') return 0
-    return Math.max(0, this.ctx.currentTime - this.inicio - this.salida())
+    return Math.max(0, this.ctx.currentTime - this.inicio - this.salidaOida())
   }
 
   private parar() {

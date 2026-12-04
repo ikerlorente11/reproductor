@@ -11,6 +11,9 @@
  * - constancia: holding the note steady (the spread of the voice within it; vibrato is allowed for). Only notes of
  *   0.3 s or more: in shorter ones it is the tuning.
  *
+ * The voice's delay is calibrated (calibracion.ts); what is left is found as the song goes: each note is looked for
+ * around the shift the last notes sung came with (up to ±250 ms), so a delay of the speakers is not marked as rhythm.
+ *
  * A note is worth its length (up to 1.2 s: long notes do not take the song) and what was sung of it (`cobertura`). A
  * run of good notes raises the multiplier (×2 at 8, ×3 at 16, ×4 at 24) and a missed note drops it. 80 % of the score
  * is how each note was sung against singing them all perfectly; 20 %, the same under the multiplier (against a run from
@@ -30,6 +33,8 @@ export interface Calidad {
   constancia: number
   /** how much of the note was sung (0–1) */
   cobertura: number
+  /** how far the voice was shifted to fit it (frames; +: it came late) */
+  desplaz?: number
 }
 
 /** how a line went, as the stage says it */
@@ -54,6 +59,8 @@ export interface Resultado {
 }
 
 const TOLERANCIA = 8 // frames (±80 ms) the voice may be shifted, per note
+/** the most the song's shift is followed (frames: ±250 ms): beyond, it is not the delay, it is singing out of time */
+const ALINEADO_MAX = 25
 const PESO_MAX = 1.2
 export const COMBO_PASO = 8
 export const MULTI_MAX = 4
@@ -82,25 +89,26 @@ export const peso = (n: Nota) => Math.min(PESO_MAX, Math.max(0.05, n.b - n.a))
 /**
  * How note `n` was sung: `tono` the melody's pitch per frame (MIDI, NaN without voice), `voz` the singer's (the same
  * frames), `hop` the frame (s), `antes` where the note before ends (s): right before this one, there is no start to
- * hear; and coming in is looked for after it, not in the tail of that one.
+ * hear; and coming in is looked for after it, not in the tail of that one. `base`: the shift the song's voice has been
+ * found to come with so far (frames): this note is looked for around it.
  */
-export function evaluarNota(n: Nota, tono: ArrayLike<number>, voz: ArrayLike<number>, hop: number, antes?: number): Calidad {
+export function evaluarNota(n: Nota, tono: ArrayLike<number>, voz: ArrayLike<number>, hop: number, antes?: number, base = 0): Calidad {
   const ligada = antes != null && n.a - antes < 0.08
   const a = Math.round(n.a / hop)
   const b = Math.max(a + 1, Math.round(n.b / hop))
   const ref = (k: number) => { const r = k >= 0 && k < tono.length ? tono[k] : NaN; return isNaN(r) ? n.n : r }
   const cantado = (k: number) => k >= 0 && k < voz.length && !isNaN(voz[k])
-  let sonadas = 0
-  for (let k = a; k < b; k++) if (cantado(k)) sonadas++
-  // the voice shifted as a whole (±80 ms, the shift that fits it best): the measuring's delay does not cost tuning,
-  // and a voice that wanders does not find a tuned frame at every turn
+  // the voice shifted as a whole (±80 ms around `base`, the shift that fits it best): the measuring's delay does not
+  // cost tuning, and a voice that wanders does not find a tuned frame at every turn
   let suma = 0
-  let desplaz = 0
-  for (let j = -TOLERANCIA; j <= TOLERANCIA; j++) {
+  let desplaz = base
+  for (let j = base - TOLERANCIA; j <= base + TOLERANCIA; j++) {
     let s = 0
     for (let k = a; k < b; k++) if (cantado(k + j)) s += afinado(distancia(voz[k + j], ref(k)))
-    if (s > suma || (s === suma && Math.abs(j) < Math.abs(desplaz))) { suma = s; desplaz = j }
+    if (s > suma || (s === suma && Math.abs(j - base) < Math.abs(desplaz - base))) { suma = s; desplaz = j }
   }
+  let sonadas = 0
+  for (let k = a; k < b; k++) if (cantado(k + desplaz)) sonadas++
   const desvios: number[] = []
   let conVoz = 0
   for (let k = a; k < b; k++) {
@@ -114,18 +122,19 @@ export function evaluarNota(n: Nota, tono: ArrayLike<number>, voz: ArrayLike<num
   suma = conVoz ? (suma / conVoz) * sonadas : 0
   const total = b - a
   const cobertura = sonadas / total
-  if (!sonadas) return { q: 0, afinacion: 0, ritmo: 0, constancia: 0, cobertura: 0 }
+  if (!sonadas) return { q: 0, afinacion: 0, ritmo: 0, constancia: 0, cobertura: 0, desplaz: base }
   const afinacion = suma / sonadas
 
   // coming in on time: the first frame (from a bit before) that sings the note
   let ritmo = cobertura
   if (!ligada) {
-    const desde = Math.max(a - Math.round(0.3 / hop), antes != null ? Math.round(antes / hop) + 2 : -Infinity)
-    const hasta = Math.min(b, a + Math.round(0.45 / hop))
+    const desde = base + Math.max(a - Math.round(0.3 / hop), antes != null ? Math.round(antes / hop) + 2 : -Infinity)
+    const hasta = base + Math.min(b, a + Math.round(0.45 / hop))
     ritmo = 0
     for (let k = desde; k < hasta; k++) {
-      if (cantado(k) && afinado(distancia(voz[k], ref(Math.max(a, k)))) >= 0.7) {
-        const e = Math.abs(k - desplaz - a) * hop
+      if (cantado(k) && afinado(distancia(voz[k], ref(Math.max(a, k - base)))) >= 0.7) {
+        // against the song's shift, not this note's: the note's own slack is for the tuning, not for coming in late
+        const e = Math.abs(k - base - a) * hop
         ritmo = clamp(1 - Math.max(0, e - 0.1) / 0.3)
         break
       }
@@ -141,7 +150,7 @@ export function evaluarNota(n: Nota, tono: ArrayLike<number>, voz: ArrayLike<num
   }
 
   const q = clamp(Math.min(1, cobertura / 0.75) * (0.6 * afinacion + 0.25 * ritmo + 0.15 * constancia))
-  return { q, afinacion, ritmo, constancia, cobertura }
+  return { q, afinacion, ritmo, constancia, cobertura, desplaz }
 }
 
 export function nivel(q: number): Nivel {
@@ -179,6 +188,9 @@ export class Marcador {
   private readonly maximoBase: number
   private base = 0
   private hechas = 0
+  /** the shift the voice comes with in this song (frames): the median of the last notes sung well enough */
+  private alineado = 0
+  private desplazados: number[] = []
   private crudo = 0
   private combo = 0
   readonly calidades: Calidad[] = []
@@ -201,13 +213,23 @@ export class Marcador {
   get racha(): number { return this.combo }
   get multi(): number { return multiplicador(this.combo) }
   get terminado(): boolean { return this.hechas >= this.notas.length }
+  /** the voice's shift found in the song (seconds; +: it comes late) */
+  get desfase(): number { return this.alineado * this.hop }
 
   evaluar(voz: ArrayLike<number>, hasta: number): Evento[] {
     const out: Evento[] = []
     while (this.hechas < this.notas.length && this.notas[this.hechas].b <= hasta) {
       const i = this.hechas++
       const n = this.notas[i]
-      const c = evaluarNota(n, this.tono, voz, this.hop, i > 0 ? this.notas[i - 1].b : undefined)
+      const c = evaluarNota(n, this.tono, voz, this.hop, i > 0 ? this.notas[i - 1].b : undefined, this.alineado)
+      // the song's shift, from the notes sung (its tuning tells where the voice is): what the delay to the microphone
+      // left after the calibration, so the rest of the song is looked for there
+      if (c.cobertura >= 0.4 && c.afinacion >= 0.6 && c.desplaz != null) {
+        this.desplazados.push(c.desplaz)
+        if (this.desplazados.length > 9) this.desplazados.shift()
+        const orden = [...this.desplazados].sort((x, y) => x - y)
+        this.alineado = Math.max(-ALINEADO_MAX, Math.min(ALINEADO_MAX, orden[orden.length >> 1]))
+      }
       this.calidades.push(c)
       const m = multiplicador(this.combo)
       this.crudo += peso(n) * c.q * m

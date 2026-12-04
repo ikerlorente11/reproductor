@@ -15,7 +15,7 @@
     "README.md"
   ],
   "scripts": {
-    "test": "node --experimental-strip-types test/library.test.ts && node --experimental-strip-types test/device.test.ts && node --experimental-strip-types test/remote.test.ts && node --experimental-strip-types test/favorites.test.ts && node --experimental-strip-types test/deezer.test.ts && node --experimental-strip-types test/diary.test.ts && node --experimental-strip-types test/yearstats.test.ts && node --experimental-strip-types test/diarysync.test.ts && node --experimental-strip-types test/listcover.test.ts && node --experimental-strip-types test/karaoke-procesado.test.ts && node --experimental-strip-types test/karaoke-mesa.test.ts && node --experimental-strip-types test/karaoke-escenario.test.ts && node --experimental-strip-types test/karaoke-puntuacion.test.ts"
+    "test": "node --experimental-strip-types test/library.test.ts && node --experimental-strip-types test/device.test.ts && node --experimental-strip-types test/remote.test.ts && node --experimental-strip-types test/favorites.test.ts && node --experimental-strip-types test/deezer.test.ts && node --experimental-strip-types test/diary.test.ts && node --experimental-strip-types test/yearstats.test.ts && node --experimental-strip-types test/diarysync.test.ts && node --experimental-strip-types test/listcover.test.ts && node --experimental-strip-types test/karaoke-procesado.test.ts && node --experimental-strip-types test/karaoke-mesa.test.ts && node --experimental-strip-types test/karaoke-escenario.test.ts && node --experimental-strip-types test/karaoke-puntuacion.test.ts && node --experimental-strip-types test/karaoke-pulido.test.ts"
   },
   "peerDependencies": {
     "vue": "^3.4.0"

@@ -6,7 +6,7 @@
     <header class="rke-barra">
       <span v-if="v.turno && (v.fase === 'cantando' || v.fase === 'cargando')" class="rke-ahora">
         <strong class="rp-ellipsis">{{ v.turno.cancion.title }}</strong>
-        <small class="rp-ellipsis">{{ v.turno.cancion.artist }}</small>
+        <small class="rp-ellipsis">{{ v.turno.cancion.artist }}<template v-if="v.ajusteLetra"> · letra ajustada {{ fmtAjuste(v.ajusteLetra) }}</template></small>
       </span>
       <span v-else class="rke-ahora"><strong>Karaoke</strong></span>
       <span class="rke-mandos">
@@ -57,6 +57,7 @@
       </div>
       <p v-if="v.error && v.cuenta != null" class="rke-error">{{ v.error }}</p>
       <p v-if="aBatir" class="rke-reto">{{ aBatir }}</p>
+      <p v-if="v.calibrado == null && v.puntua && v.ronda === 0 && !aBatir" class="rke-consejo">Consejo: calibra el sonido en la Mesa («Calibrar el sonido») para que la voz cuadre con lo que se oye.</p>
       <p v-else-if="v.record && v.puntua" class="rke-reto"><i class="rp-i rp-i-trophy" aria-hidden="true"></i> Récord de la canción: <b>{{ fmtPuntos(v.record.puntos) }}</b> · {{ mesa.nombre(v.record.quien) }}</p>
       <div class="rke-acciones">
         <button v-if="v.cuenta" class="rke-btn rke-btn-grande" @click="escenario.ya()"><i class="rp-i rp-i-play" aria-hidden="true"></i> ¡Ya!</button>
@@ -169,7 +170,8 @@
 
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { lineaEn, avanceLinea, quienCanta } from './actuacion'
+import { lineaEn, quienCanta } from './actuacion'
+import { rellenoLinea } from './letra'
 import { notaEn, plegar, tonoEn } from './melodia'
 import type { Escenario } from './escenario'
 import { fmtPuntos, ganador, marcadorSesion } from './mesa'
@@ -188,6 +190,7 @@ const v = escenario.state
 const NOMBRE_MODO = { solo: 'Solo', duelo: 'Duelo', dueto: 'Dueto' }
 const viendoCola = ref(false)
 
+const fmtAjuste = (s: number) => `${s > 0 ? '+' : '−'}${Math.abs(s).toFixed(1).replace('.', ',')} s`
 const inicial = (id: string) => (mesa.nombre(id).trim()[0] || '?').toUpperCase()
 const verbo = computed(() => {
   const t = v.turno
@@ -298,7 +301,10 @@ function dibujar() {
   // the lyrics: the line sounding, filled as it goes; before a line, how long until it starts
   const i = lineaEn(p.lineas, t)
   if (i !== linea.value) linea.value = i
-  const fill = p.aproximada ? 0 : avanceLinea(p.lineas, i, t, v.duracion)
+  // word by word: as the separated voice sings the line (its silences hold it)
+  const cur0 = p.lineas[i]
+  const fill = p.aproximada || !cur0 ? 0
+    : rellenoLinea(cur0.text, cur0.t, Math.min(p.lineas[i + 1]?.t ?? v.duracion, cur0.t + 10), p.notas, t)
   actual.value?.style.setProperty('--rk-p', `${Math.round(fill * 1000) / 10}%`)
   const prox = p.lineas[i + 1]
   const hueco = prox ? prox.t - t : 0

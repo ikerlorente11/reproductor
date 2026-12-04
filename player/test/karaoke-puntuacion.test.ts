@@ -52,8 +52,11 @@ assert.match(nada.comentario, /micro/)
 // a semitone off all along: little tuning, much less score
 const desafinado = puntua(cantante(() => ({ desvio: 1 })))
 assert.ok(desafinado.afinacion < 0.6 && desafinado.puntos < 6000, JSON.stringify(desafinado))
-// late by 0.25 s: the rhythm goes down (80 ms of it is forgiven: the delay to the microphone), the tuning stays
-const tarde = puntua(cantante(() => ({ retraso: 0.25 })))
+// late always by 0.15 s (the speakers' delay, left after calibrating): the song's shift is found, nothing is lost
+const constante = puntua(cantante(() => ({ retraso: 0.15 })))
+assert.ok(constante.puntos >= 9500, JSON.stringify(constante))
+// coming in at random, up to 0.3 s late: that is the rhythm
+const tarde = puntua(cantante((i) => ({ retraso: [0, 0.35, 0, 0.35, 0.05][i % 5] })))
 assert.ok(tarde.ritmo < 0.85 && tarde.afinacion > 0.85 && tarde.puntos < perfecto.puntos, JSON.stringify(tarde))
 // wobbling by ±80 cents: less steady
 const temblon = puntua(cantante(() => ({ temblor: 80 })))
