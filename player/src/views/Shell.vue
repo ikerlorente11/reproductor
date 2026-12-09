@@ -148,7 +148,12 @@
       <a v-if="back" href="#" class="rp-back" :title="back.title || back.label" @click.prevent="back.go()"><i class="rp-i rp-i-back" aria-hidden="true"></i> {{ back.label }}</a>
     </aside>
 
-    <main ref="mainEl" class="rp-main">
+    <main ref="mainEl" class="rp-main" @touchstart.passive="pullStart" @touchmove.passive="pullMove" @touchend="pullEnd" @touchcancel="pullEnd">
+      <!-- a phone: pulled down from the top, the page is asked again -->
+      <div v-if="phone && (pull > 0 || refreshing)" class="rp-pull" aria-hidden="true"
+           :style="{ transform: `translate(-50%, ${refreshing ? PULL_AT : pull}px)`, opacity: refreshing ? 1 : Math.min(1, pull / PULL_AT) }">
+        <i :class="['rp-i', 'rp-i-refresh', { 'rp-pull-turn': refreshing }]" :style="refreshing ? undefined : { transform: `rotate(${pull * 4}deg)` }"></i>
+      </div>
       <!-- a phone: back on the pages under a tab; the app's name and its settings on Inicio -->
       <div v-if="phone && view.v !== 'search' && view.v !== 'library'" :class="['rp-ptopbar', { 'rp-ptopbar-home': view.v === 'home' }]">
         <template v-if="view.v === 'home'">
@@ -163,7 +168,9 @@
       <p v-if="state.error" class="rp-banner rp-banner-error">
         {{ state.error }} <button class="rp-btn rp-small" @click="connect()">Reintentar</button>
       </p>
-      <!-- the player's panels (lyrics, queue, devices) take the page's place until closed or another page is opened -->
+      <!-- the page (made again when pulled down to refresh); the player's panels (lyrics, queue, devices) take its place until
+           closed or another page is opened -->
+      <div :key="refreshes" class="rp-shown">
       <LyricsPanel v-if="panel === 'lyrics' && !phone" class="rp-lyrics-page" @close="panel = ''" />
       <QueuePanel v-else-if="panel === 'queue' && !phone" class="rp-panel-page" @close="panel = ''" />
       <DevicesPanel v-else-if="panel === 'devices' && !phone" class="rp-panel-page" @close="panel = ''" />
@@ -194,6 +201,7 @@
       <LibraryPage v-else-if="view.v === 'library'" :show="view.show" :artists="allArtists" :albums="albums" :lists="lists" :folders="allFolders" :loaded="loaded"
                    :pinned="pinned" :create="createNamed" />
       <p v-else class="rp-muted">{{ server ? 'Esta página es de la música de otro dispositivo: ábrela allí.' : 'Para esta página hace falta conectar un servidor de El Reproductor (en Ajustes).' }}</p>
+      </div>
     </main>
 
     <PlayerBar class="rp-bar" />
@@ -284,7 +292,7 @@ import LibraryPage from './LibraryPage.vue'
 import YearStory from './YearStory.vue'
 import YearsView from './YearsView.vue'
 import { loadYears, remindYear, setYearFetcher, yearReady, years } from '../lib/year'
-import { startDiary, stopDiary } from '../lib/diarysync'
+import { startDiary, stopDiary, syncLikes } from '../lib/diarysync'
 import { isPhone as phone, panel } from '../lib/phone'
 import { answer, question } from '../lib/ask'
 import LyricsPanel from './LyricsPanel.vue'
@@ -370,6 +378,46 @@ const cloud = server && !pocket && !props.where?.startsWith('este') ? where : ''
 const rootPath = `/${musicRoot}`
 const state = createState()
 const mainEl = ref<HTMLElement>()
+
+// ---- a phone: pulled down from the top of a page, it is asked again (the library, «Me gusta» and the page itself) ----
+const PULL_AT = 72
+const pull = ref(0)
+const refreshing = ref(false)
+/** made again on each refresh: the page asks for what it shows again */
+const refreshes = ref(0)
+let pullFrom: { x: number; y: number } | null = null
+function pullStart(e: TouchEvent) {
+  pullFrom = phone.value && !refreshing.value && (mainEl.value?.scrollTop ?? 1) <= 0 && e.touches.length === 1
+    ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null
+}
+function pullMove(e: TouchEvent) {
+  if (!pullFrom) return
+  const dy = e.touches[0].clientY - pullFrom.y
+  const dx = Math.abs(e.touches[0].clientX - pullFrom.x)
+  // sideways (a row of covers) or scrolled meanwhile: not a pull
+  if ((pull.value === 0 && dx > dy) || (mainEl.value?.scrollTop ?? 0) > 0) { pullFrom = null; pull.value = 0; return }
+  pull.value = Math.max(0, Math.min(PULL_AT * 1.5, dy * 0.5))
+}
+function pullEnd() {
+  if (pullFrom && pull.value >= PULL_AT) refresh()
+  pullFrom = null
+  pull.value = 0
+}
+async function refresh() {
+  refreshing.value = true
+  const shown = new Promise((r) => setTimeout(r, 600))
+  try {
+    if (server && state.error) await connect()
+    else await Promise.all([
+      syncLikes(),
+      ...(server ? [refreshFollows(), refreshPlaylists(), refreshDownloads(), refreshAlbums()] : [])
+    ].map((p) => Promise.resolve(p).catch(() => {})))
+  } finally {
+    refreshes.value++
+    await shown
+    refreshing.value = false
+  }
+}
 const toast = reactive({ text: '', error: false })
 let toastTimer: any = null
 

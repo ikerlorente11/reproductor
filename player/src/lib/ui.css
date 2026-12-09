@@ -904,8 +904,16 @@ button.rp-dev:hover { background: var(--rp-surface-2); }
 .rp-phone .rp-tracks .rp-mini.rp-tmore:hover { border-color: transparent; }
 .rp-phone .rp-tracks li.rp-open .rp-tmore:hover { color: var(--rp-accent-2); }
 /* «En este equipo» under the server's search: a section of the page, with its margins */
-.rp-main > .rp-section { padding: 0 24px 40px; display: grid; gap: 16px; }
-.rp-phone .rp-main > .rp-section { padding: 0 16px 28px; }
+.rp-main > .rp-section, .rp-shown > .rp-section { padding: 0 24px 40px; display: grid; gap: 16px; }
+.rp-phone .rp-main > .rp-section, .rp-phone .rp-shown > .rp-section { padding: 0 16px 28px; }
+/* the page, made again on a refresh: as if its pages were the main's own */
+.rp-shown { display: contents; }
+/* pulled down to refresh (a phone) */
+.rp-pull { position: fixed; top: -36px; left: 50%; z-index: 30; width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--rp-surface, #fff); color: var(--rp-accent); box-shadow: 0 2px 10px rgba(0,0,0,.25); pointer-events: none; }
+.rp-pull .rp-i { font-size: 20px; }
+.rp-pull-turn { animation: rp-pull-turn .8s linear infinite; }
+@keyframes rp-pull-turn { to { transform: rotate(360deg); } }
 
 /* the lyrics in the page's place (a wide screen), and in the cover's place in a phone's player */
 .rp-lyrics.rp-lyrics-page { position: static; width: auto; height: 100%; min-height: 100%; border: 0; border-radius: 0; box-shadow: none; padding: 18px 24px 0;
