@@ -8,6 +8,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -44,6 +46,18 @@ class Playback(private val context: Context, private val events: Events, private
     private val main = Handler(Looper.getMainLooper())
     private var controller: MediaController? = null
     private var lastKey: String? = null
+    /** songs reached by themselves that failed one after another without any playing to its end in between (it stops
+     *  going on to the next at FAILED_IN_A_ROW). Having started is not enough: each song's first piece is fetched
+     *  beforehand, so without network each one sounds a few seconds and then fails. */
+    private var failedInARow = 0
+    /** the song the person chose (the page loaded it, the widget's ▶, ⏭/⏮ of the notification), while it is the one
+     *  playing: if it fails (even after starting) it stays there (▶ tries it again), another one sounding instead is not
+     *  what they asked for */
+    private var chosen: String? = null
+    /** it is going on to the next song itself, because the one before failed (that one was not chosen) */
+    private var skippingFailed = false
+    /** it is going on to the next song itself, because the one before reached the end of its sound (`pastSound`) */
+    private var endedSound = false
     private val kept: SharedPreferences = context.getSharedPreferences("reproductor.playback", Context.MODE_PRIVATE)
     private var ticks = 0
     init { Journal.init(context) }
@@ -171,7 +185,7 @@ class Playback(private val context: Context, private val events: Events, private
         Journal.end("end", sleeping)
         when {
             sleepEndOfSong -> { p.pause(); endSleep(); slept() }
-            p.hasNextMediaItem() -> p.seekToNextMediaItem()
+            p.hasNextMediaItem() -> { endedSound = true; p.seekToNextMediaItem() }
             else -> { p.pause(); send("ended", JSONObject()) }
         }
         return true
@@ -252,6 +266,15 @@ class Playback(private val context: Context, private val events: Events, private
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val key = mediaItem?.mediaId ?: return
+            when {
+                // the one before played to its end: the failures were not in a row; this one came by itself
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && endedSound) -> {
+                    failedInARow = 0; chosen = null
+                }
+                reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK -> chosen = if (skippingFailed) null else key
+            }
+            skippingFailed = false
+            endedSound = false
             player?.let { Journal.moved(it, key, reason, sleeping) }
             if (key == lastKey && reason != Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) return
             lastKey = key
@@ -272,20 +295,40 @@ class Playback(private val context: Context, private val events: Events, private
 
         override fun onPlayerError(error: PlaybackException) {
             val cause = error.cause?.message?.takeIf { it.isNotBlank() }
-            send("error", JSONObject().put("message", when (error.errorCode) {
-                PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "el servidor no la da (${cause ?: "error"})"
-                PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "sin conexión"
-                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "la canción ya no está"
-                PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "el móvil no sabe reproducir este formato"
+            // the songs from YouTube come through this app's own server, so no network looks like its error (500): asked
+            val offline = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT || !online()
+            val why = when {
+                offline -> "sin conexión"
+                error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "el servidor no la da (${cause ?: "error"})"
+                error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "la canción ya no está"
+                error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED -> "el móvil no sabe reproducir este formato"
                 else -> cause ?: error.errorCodeName
-            }))
-            // the next song of the window, if there is one (as the browser's player goes on when one fails)
-            val p = player ?: return
-            if (p.hasNextMediaItem()) { p.seekToNextMediaItem(); p.prepare(); p.play() }
+            }
+            val p = player
+            // the song the person chose stays (▶ tries it again). One that came by itself: on with the next of the window
+            // (as the browser's player does), unless there is no network or several failed in a row: that is the
+            // connection (or YouTube), the next ones would fail too, and it would run through the whole list
+            val auto = p?.currentMediaItem?.mediaId.let { it != null && it != chosen }
+            val goOn = auto && p!!.hasNextMediaItem() && !offline && ++failedInARow < FAILED_IN_A_ROW
+            val gaveUp = auto && !goOn && failedInARow >= FAILED_IN_A_ROW
+            send("error", JSONObject().put("message", why +
+                (if (gaveUp) " (y tampoco las ${failedInARow - 1} anteriores: ¿va bien la conexión?)" else "") +
+                (if (!goOn) " · pulsa ▶ para intentarlo otra vez" else "")))
+            if (goOn) { skippingFailed = true; p!!.seekToNextMediaItem(); p.prepare(); p.play() }
+            // it stays: paused, so ▶ shows (and tries it again)
+            else p?.pause()
         }
     }
 
     private fun send(ev: String, body: JSONObject) = events.send("audio", body.put("ev", ev))
+
+    /** There is a network that reaches the internet (if it cannot be asked, it is taken as yes). */
+    private fun online(): Boolean = try {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        cm.getNetworkCapabilities(cm.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+    } catch (_: Exception) { true }
 
     /** Runs `block` on the main thread and answers what it gives (the host's request threads wait for it). */
     private fun <T> onMain(block: () -> T): T {
@@ -360,6 +403,8 @@ class Playback(private val context: Context, private val events: Events, private
                 val index = body.optInt("index").coerceIn(0, maxOf(0, list.size - 1))
                 Journal.loading(list.getOrNull(index)?.mediaId, sleeping)
                 lastKey = list.getOrNull(index)?.mediaId
+                chosen = lastKey
+                failedInARow = 0
                 p.setMediaItems(list, index, (body.optDouble("from", 0.0) * 1000).toLong())
                 p.prepare()
                 p.play()
@@ -446,6 +491,7 @@ class Playback(private val context: Context, private val events: Events, private
         val at = list.indexOfFirst { it.mediaId == key }
         val p = ready()
         lastKey = list[maxOf(0, at)].mediaId
+        chosen = lastKey
         p.setMediaItems(list, maxOf(0, at), if (at >= 0) kept.getLong("ms", 0) else 0)
         p.prepare()
         p.play()
@@ -498,6 +544,8 @@ class Playback(private val context: Context, private val events: Events, private
         private val BANDS = doubleArrayOf(32.0, 64.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0)
         /** how often the sleep timer looks at the time left (and fades out) */
         private const val SLEEP_TICK_MS = 250L
+        /** after this many songs failing in a row it stops going on to the next one */
+        private const val FAILED_IN_A_ROW = 3
         /** where it is is kept every this many ticks while it plays (5 s) */
         private const val KEEP_EVERY = 10
         /** the widget's progress bar moves every this many ticks (1 s) */

@@ -9,6 +9,7 @@
         <strong class="rp-ellipsis">{{ shown.title }}</strong>
         <small class="rp-ellipsis">
           <template v-if="far"><i class="rp-i rp-i-devices" aria-hidden="true"></i> {{ controlled?.name }}</template>
+          <template v-else-if="player.error"><span class="rp-minibar-error">No se pudo reproducir · pulsa ▶</span></template>
           <template v-else><PlaceMark v-if="song" :place="of(song)" />{{ shown.artist }}</template>
         </small>
       </span>

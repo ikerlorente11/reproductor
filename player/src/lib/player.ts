@@ -353,6 +353,11 @@ let lastTick = 0
 let counted = false
 /** the current song has really sounded (its address worked): one that stops loading later is asked for again */
 let sounded = false
+/** songs reached by themselves (`advance`) that failed one after another without any sounding in between: at
+ *  FAILED_IN_A_ROW it stops going on to the next (it is the connection, or YouTube, not those songs: the next ones
+ *  would fail too) */
+let failedInARow = 0
+const FAILED_IN_A_ROW = 3
 
 // ---- the session: queue, song and second kept in this browser, so a reload or another day goes on from there ----
 const SESSION = 'reproductor.session'
@@ -480,7 +485,8 @@ function el(): AudioOutput {
     time(t) {
       // listened: past half the song or 30 s of it (each play of it counts once)
       const step = t > lastTick && t - lastTick < 2 ? t - lastTick : 0
-      if (step) { heard += step; sounded = true }
+      // it sounds: what failed before (tried again with ▶) is over
+      if (step) { heard += step; sounded = true; failedInARow = 0; if (state.error) state.error = '' }
       lastTick = t
       const song = state.queue[state.index]
       // an output that keeps what it plays tells it itself (`listened`; what was counted here before it said so is its)
@@ -538,12 +544,12 @@ function songEnded() {
   closeListen('end')
   // the sleep timer at the end of the song: it stops here, ready to start the next one
   if (state.sleepSong && !audio?.sleep) { logEvent('slept', { song: state.queue[state.index] }); restAfter(); return }
-  if (next()) return
+  if (advance()) return
   audio?.pause()
   state.playing = false
   // the queue ended: the radio goes on (if it is on and finds songs)
   const at = state.index
-  extendWithRadio().then((more) => { if (more && state.index === at && !state.playing) next() })
+  extendWithRadio().then((more) => { if (more && state.index === at && !state.playing) advance() })
 }
 
 // ---- the radio (radio.ts): when the queue is about to end, it goes on with songs like the last ones ----
@@ -1055,8 +1061,9 @@ function heardThere(p: HeardPlay): Promise<void> {
   return kept
 }
 
-/** Plays the queue's song `i`; true once it sounds (false: it failed, or the user moved on meanwhile). */
-async function playAt(i: number): Promise<boolean> {
+/** Plays the queue's song `i`; true once it sounds (false: it failed, or the user moved on meanwhile). `auto`: it came
+ *  by itself (the one before ended, or failed), not because the person chose it. */
+async function playAt(i: number, auto = false): Promise<boolean> {
   let song = state.queue[i]
   if (!song || !resolver) return false
   const a = el()
@@ -1112,10 +1119,17 @@ async function playAt(i: number): Promise<boolean> {
       : song.stream ? 'YouTube Music no la da ahora mismo (o no la encuentra)'
       : status === 404 || /not found/i.test(String(err?.message)) ? (song.device || song.path.startsWith('pocket:') ? 'el archivo ya no está en este dispositivo' : 'la canción ya no está en tu nube')
       : err?.message || String(err)
-    if (mine === seq) state.error = `No se pudo reproducir «${song.title}»: ${why}`
-    // a song to listen to that YouTube does not give: on with the next one, as the native player does (not when the
-    // browser is what does not let it sound: the next one would not either)
-    if (song.stream && err?.name !== 'NotAllowedError') setTimeout(() => { if (mine === seq) next() }, 1500)
+    // the song the person chose stays, with what happened (▶ tries it again): another one sounding instead is not what
+    // they asked for. One that came by itself and YouTube does not give: on with the next one, as the native player
+    // does (not when the browser is what does not let it sound, nor without network, nor after several in a row: the
+    // next ones would not either, and it would run through the whole list without playing any)
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+    const goOn = auto && song.stream && err?.name !== 'NotAllowedError' && !offline && ++failedInARow < FAILED_IN_A_ROW
+    const gaveUp = auto && song.stream && !goOn && failedInARow >= FAILED_IN_A_ROW
+    if (mine === seq) state.error = `No se pudo reproducir «${song.title}»: ${offline ? 'sin conexión' : why}`
+      + (gaveUp ? ` (y tampoco las ${failedInARow - 1} anteriores: ¿va bien la conexión?)` : '')
+      + (!goOn && err?.name !== 'NotAllowedError' ? ' · pulsa ▶ para intentarlo otra vez' : '')
+    if (goOn) setTimeout(() => { if (mine === seq) advance() }, 1500)
     return false
   } finally {
     if (mine === seq) state.loading = false
@@ -1161,11 +1175,15 @@ export function toggle() {
   if (a.paused) a.play().catch(() => {})
   else a.pause()
 }
-export function next(): boolean {
-  if (state.index < state.queue.length - 1) { playAt(state.index + 1); return true }
+/** ⏭: the next song, chosen by the person (if it fails, it stays there). */
+export function next(): boolean { return nextSong(false) }
+/** On to the next song by itself (the one playing ended, or failed). */
+function advance(): boolean { return nextSong(true) }
+function nextSong(auto: boolean): boolean {
+  if (state.index < state.queue.length - 1) { playAt(state.index + 1, auto); return true }
   if (state.repeat && state.queue.length) {
     if (state.shuffle) state.queue = shuffled(state.queue)
-    playAt(0)
+    playAt(0, auto)
     return true
   }
   return false

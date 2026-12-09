@@ -806,6 +806,7 @@ button.rp-dev:hover { background: var(--rp-surface-2); }
 .rp-minibar-text strong { font-size: 13.5px; }
 .rp-minibar-text small { font-size: 12.5px; color: rgba(255,255,255,.72); }
 .rp-minibar-text small .rp-i { color: var(--rp-accent); }
+.rp-minibar-text small .rp-minibar-error { color: #ffb3bd; }
 .rp-minibar .rp-pbtn { color: #fff; opacity: 1; width: 38px; height: 38px; }
 .rp-minibar-play { width: 40px; height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent;
   color: #fff; cursor: pointer; }
