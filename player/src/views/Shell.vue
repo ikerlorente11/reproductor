@@ -456,8 +456,11 @@ function withFollowed(own: Entry[]): Entry[] {
 const albums = computed<Entry[]>(() => (server
   ? savedAlbums.value.map((a) => ({ key: `b${a.id}`, name: a.name, note: a.note, picture: a.picture, view: { v: 'release', id: a.id } as View }))
   : []))
-/** The server's playlists and the ones of this device; and the Deezer playlists saved. */
+/** «Me gusta» (the songs with a heart, the first, even empty: where they go), the server's playlists and the ones of
+ *  this device; and the Deezer playlists saved. */
 const lists = computed<Entry[]>(() => [
+  { key: 'likes', name: 'Me gusta', note: `${mine.likes.length} ${mine.likes.length === 1 ? 'canción' : 'canciones'}`, view: { v: 'likes' } as View,
+    covers: coversOf(mine.likes.map((l) => l.song)), seed: 'likes' },
   ...state.playlists.map((p) => ({ key: `p${p.id}`, name: p.name, view: { v: 'playlist', id: p.id } as View, picture: p.cover, covers: p.covers, seed: `playlist:${p.id}`,
                                   note: `${p.items} ${p.items === 1 ? 'elemento' : 'elementos'}${p.download ? ` · se descarga en ${where}` : ''}` })),
   // the lists kept on this device (with a server, said apart from the server's)

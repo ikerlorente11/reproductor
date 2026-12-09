@@ -44,7 +44,8 @@
     <ul class="rp-librows">
       <li v-for="e in g.rows" :key="e.kind + e.key">
         <a href="#" @click.prevent="go(e.view)">
-          <ListCover v-if="e.kind === 'list'" class="rp-librow-pic" :picture="e.picture" :covers="e.covers" :seed="e.seed || e.key" />
+          <ListCover v-if="e.kind === 'list'" class="rp-librow-pic" :picture="e.picture" :covers="e.covers" :seed="e.seed || e.key"
+                     :icon="e.key === 'likes' ? 'rp-i-heart-fill' : undefined" />
           <img v-else-if="e.picture" :src="e.picture" alt="" :class="['rp-librow-pic', { round: e.kind === 'artist' }]" loading="lazy" />
           <span v-else :class="['rp-librow-pic', { round: e.kind === 'artist' }]">
             <i :class="['rp-i', e.kind === 'artist' ? 'rp-i-artist' : e.device ? 'rp-i-phone' : 'rp-i-folder']" aria-hidden="true"></i>

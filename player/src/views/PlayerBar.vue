@@ -45,6 +45,8 @@
         <a v-if="!far && artistView && shown.artist" href="#" class="rp-full-artist rp-ellipsis" @click.prevent="goFromFull(artistView)">{{ shown.artist }}</a>
         <span v-else class="rp-full-artist rp-ellipsis">{{ shown.artist }}</span>
         <PlaceMark v-if="!far && song" :place="of(song)" short class="rp-full-place" />
+        <button v-if="!far && song" :class="['rp-fbtn', 'rp-like', 'rp-full-like', { on: liked }]" :aria-label="liked ? 'Quitar de Me gusta' : 'Me gusta'"
+                :aria-pressed="liked" @click="toggleLike(song)"><i :class="['rp-i', liked ? 'rp-i-heart-fill' : 'rp-i-heart']" aria-hidden="true"></i></button>
       </div>
       <div class="rp-full-progress" @touchstart.stop.passive @touchend.stop>
         <div :class="['rp-pbarline', { dragging: dragAt !== null }]" role="slider" tabindex="0" aria-label="Posición"
@@ -100,6 +102,8 @@
           <template v-else>{{ song.album }}</template>
         </small>
       </span>
+      <button :class="['rp-pbtn', 'rp-like', { on: liked }]" :title="liked ? 'Quitar de Me gusta' : 'Me gusta'" :aria-pressed="liked" @click="toggleLike(song)">
+        <i :class="['rp-i', liked ? 'rp-i-heart-fill' : 'rp-i-heart']" aria-hidden="true"></i></button>
     </div>
     <div class="rp-pcenter">
       <div class="rp-pcontrols">
@@ -143,6 +147,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { coverColor } from '../lib/cover-color'
 import { isPhone as phone, panel, togglePanel } from '../lib/phone'
 import { fmtTime } from '../lib/library'
+import { isLiked, toggleLike } from '../lib/mine'
 import { connect, control, controlled, remote } from '../lib/connect'
 import { hasNext, hasPrev, jump, nowPlaying as song, player, removeAt } from '../lib/player'
 import { useStore, type View } from '../lib/store'
@@ -173,6 +178,7 @@ const showQueue = computed(() => panel.value === 'queue')
 /** a panel in the phone's player, in the cover's place (another device controlled: only its devices' panel) */
 const inFull = computed(() => !!panel.value && (!far.value || panel.value === 'devices'))
 /** Where the title leads: the album the song is on (a loose song's own row is not a page). */
+const liked = computed(() => isLiked(song.value))
 const albumOfSong = computed(() => song.value?.albumId || (song.value?.releaseId && song.value.releaseId > 0 ? song.value.releaseId : 0))
 /** Where the title and the artist lead: a song of this device to its pages here, a cloud one to the server's. */
 const albumView = computed<View | null>(() => (song.value?.device ? (device && song.value.albumKey ? { v: 'lalbum', key: song.value.albumKey } : null)

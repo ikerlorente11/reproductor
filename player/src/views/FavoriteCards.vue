@@ -44,9 +44,8 @@ const items = computed<Card[]>(() => {
   const out: Card[] = []
   for (const f of topFavorites(mine.favorites)) {
     if (f.kind === 'list') {
-      const entry = f.key === 'likes' ? (mine.likes.length ? { name: 'Me gusta', note: `${mine.likes.length} ${mine.likes.length === 1 ? 'canción' : 'canciones'}` } : null)
-        : lists.get(viewKey(f.view))
-      if (!entry) continue   // deleted (or of a server not connected now)
+      const entry = lists.get(viewKey(f.view))
+      if (!entry || (f.key === 'likes' && !mine.likes.length)) continue   // deleted, emptied (or of a server not connected now)
       const note = (entry.note || '').replace(/ · (en|lista de) (este|esta) [^·]+$/, '')
       // its own picture, else a mix of what it has (as in the library; else of what was played of it)
       const own = 'picture' in entry ? entry : null

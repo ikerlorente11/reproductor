@@ -828,7 +828,8 @@ button.rp-dev:hover { background: var(--rp-surface-2); }
 .rp-full-art { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 8px 0; }
 .rp-full-art img, .rp-full-art .rp-cover-none { width: min(100%, 52vh); aspect-ratio: 1; object-fit: cover; border-radius: 8px; box-shadow: 0 24px 60px rgba(0,0,0,.5); }
 .rp-full-art .rp-cover-none { height: auto; font-size: 72px; background: rgba(255,255,255,.08); }
-.rp-full-meta { display: grid; gap: 4px; min-width: 0; }
+.rp-full-meta { display: grid; gap: 4px; min-width: 0; position: relative; padding-right: 52px; }
+.rp-full-like { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
 .rp-full-title { font-size: 22px; font-weight: 800; text-decoration: none; color: #fff !important; }
 .rp-full-artist { font-size: 15.5px; color: rgba(255,255,255,.75) !important; text-decoration: none; }
 .rp-full-progress { display: grid; gap: 2px; }

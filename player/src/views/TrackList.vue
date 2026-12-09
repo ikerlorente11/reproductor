@@ -30,6 +30,9 @@
         <button v-else-if="!t.have" class="rp-mini rp-hover" :title="downloadTitle" :aria-label="downloadTitle" :disabled="busy.has(t.id)" @click="download(t)">
           <span v-if="busy.has(t.id)" class="rp-spin"></span><template v-else><i :class="['rp-i', cloud ? 'rp-i-cloud-down' : 'rp-i-download']" aria-hidden="true"></i></template>
         </button>
+        <button v-if="songOf(t)" :class="['rp-mini', 'rp-like', { 'rp-hover': !isLiked(songOf(t)), on: isLiked(songOf(t)) }]"
+                :title="isLiked(songOf(t)) ? 'Quitar de Me gusta' : 'Me gusta'" :aria-pressed="isLiked(songOf(t))" @click="toggleLike(songOf(t)!)">
+          <i :class="['rp-i', isLiked(songOf(t)) ? 'rp-i-heart-fill' : 'rp-i-heart']" aria-hidden="true"></i></button>
         <AddToPlaylist kind="song" :id="t.id" :songs="playableSongs([t], true)" small class="rp-hover" @added="!t.have && emit('changed')" />
         <button v-if="t.have === 'done' && t.file" class="rp-mini rp-hover rp-mini-danger" :title="`Borrar esta canción de ${where}`" aria-label="Borrar esta canción" @click="removeSong(t)">
           <i class="rp-i rp-i-delete" aria-hidden="true"></i>
@@ -54,6 +57,7 @@ import { downloadState, fmtDate, fmtTime, heldSongs, playableSongs } from '../li
 import { nowPlaying, play, player } from '../lib/player'
 import { useStore } from '../lib/store'
 import AddToPlaylist from './AddToPlaylist.vue'
+import { isLiked, toggleLike } from '../lib/mine'
 import { isPhone as phone, toggleRow } from '../lib/phone'
 import SelectionBar from './SelectionBar.vue'
 import PlaceMark, { usePlaces } from './PlaceMark.vue'
@@ -118,8 +122,10 @@ watch(songs, (list) => {
 }, { immediate: true })
 const playingId = computed(() => songs.value.find((s) => s.key === nowPlaying.value?.key)?.trackId ?? null)
 
+/** the song a row plays (the one one has, or the one to listen to): what «Me gusta» keeps */
+const songOf = (t: TrackHit) => songs.value.find((s) => s.trackId === t.id)
 function playHit(t: TrackHit) {
-  const song = songs.value.find((s) => s.trackId === t.id)
+  const song = songOf(t)
   if (song) play(songs.value, song)
 }
 async function removeSong(t: TrackHit) {

@@ -201,8 +201,7 @@ interface Row { key: string; name: string; note?: string; picture?: string | nul
 const entries = computed<Row[]>(() => {
   const rank = new Map(topFavorites(mine.favorites, Date.now(), 0.05).map((f, i) => [viewKey(f.view), i]))
   const rows: Row[] = tab.value === 'lists'
-    ? [...(mine.likes.length ? [{ key: 'likes', name: 'Me gusta', note: `${mine.likes.length} ${mine.likes.length === 1 ? 'canción' : 'canciones'}`, icon: 'rp-i-heart-fill', view: { v: 'likes' } as View }] : []),
-       ...library.lists.map((e: LibraryEntry) => ({ key: e.key, name: e.name, note: e.note, icon: 'rp-i-playlist', view: e.view }))]
+    ? library.lists.map((e: LibraryEntry) => ({ key: e.key, name: e.name, note: e.note, icon: e.key === 'likes' ? 'rp-i-heart-fill' : 'rp-i-playlist', view: e.view }))
     : library.artists.map((e: LibraryEntry) => ({ key: e.key, name: e.name, note: e.note, picture: e.picture, icon: 'rp-i-artist', view: e.view }))
   const q = plain(filter.value.trim())
   return rows.filter((r) => !q || plain(r.name).includes(q))
