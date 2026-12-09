@@ -64,11 +64,24 @@
     </template>
     <template #look>
       <section class="ra-box">
+        <h2>Tema</h2>
         <div class="rp-chips ra-theme" role="radiogroup" aria-label="Tema">
-          <button v-for="t in themes" :key="t.value" :class="['rp-chip', { on: theme === t.value }]" role="radio" :aria-checked="theme === t.value"
-                  @click="theme = t.value">{{ t.label }}</button>
+          <button v-for="t in THEMES" :key="t.value" :class="['rp-chip', { on: theme === t.value }]" role="radio" :aria-checked="theme === t.value"
+                  @click="theme = t.value">
+            <span v-if="t.background" class="ra-swatch" :style="{ '--sw-bg': t.background, '--sw-accent': t.accent }" aria-hidden="true"></span>
+            <span v-else class="ra-swatch" :style="{ '--sw-bg': '#fafafc', '--sw-accent': '#141417' }" aria-hidden="true"></span>
+            {{ t.label }}
+          </button>
         </div>
-        <p class="rp-muted rp-small">{{ theme === 'system' ? 'Claro u oscuro, como tengas el teléfono.' : theme === 'light' ? 'Siempre claro.' : 'Siempre oscuro.' }}</p>
+        <p class="rp-muted rp-small">{{ themeOf(theme).note }}</p>
+      </section>
+      <section class="ra-box">
+        <h2>Al abrir la app</h2>
+        <div class="rp-chips ra-theme" role="radiogroup" aria-label="Al abrir la app, empezar en">
+          <button v-for="s in starts" :key="s.value" :class="['rp-chip', { on: start === s.value }]" role="radio" :aria-checked="start === s.value"
+                  @click="start = s.value">{{ s.label }}</button>
+        </div>
+        <p class="rp-muted rp-small">{{ start === 'last' ? 'Se abre en la página en la que estabas la última vez.' : `Se abre en ${startLabel}.` }}</p>
       </section>
     </template>
     <template #about>
@@ -149,7 +162,8 @@
 import { computed, reactive, ref } from 'vue'
 import { EqualizerPanel, LibrariesSettings, PlaybackSettings, SettingsMenu, SoundSettings, playbackSummary, ask, diaryShared, diaryState, eqSummary, soundSummary, type DeviceLibrary, type RemoteLibraries } from 'reproductor-player'
 import { tellApp } from './lib/host'
-import { theme, type Theme } from './lib/theme'
+import { THEMES, theme, themeOf } from './lib/theme'
+import { STARTS, start } from './lib/start'
 import type { Connection } from './lib/server'
 
 /** «Tu banda sonora» counts every device: how this one's diary goes to the server */
@@ -173,8 +187,12 @@ const props = defineProps<{
   disconnect: () => Promise<void>
   /** the permission to read the music was given */
   allowed: boolean
+  /** there are Descargas (a server, or this app's own downloads): a place to open on */
+  downloads?: boolean
 }>()
-const themes: { value: Theme; label: string }[] = [{ value: 'system', label: 'Sistema' }, { value: 'light', label: 'Claro' }, { value: 'dark', label: 'Oscuro' }]
+/** where it may open: Descargas only when there are */
+const starts = computed(() => STARTS.filter((s) => s.value !== 'downloads' || props.downloads || start.value === 'downloads'))
+const startLabel = computed(() => (start.value === 'search' ? 'Buscar' : `«${STARTS.find((s) => s.value === start.value)?.label}»`))
 const form = reactive({ url: props.saved?.url || '', username: props.saved?.username || '', password: '', name: props.saved?.name || '' })
 const busy = ref(false)
 const error = ref('')
@@ -210,7 +228,7 @@ const sections = computed(() => [
   { key: 'eq', title: 'Ecualizador', icon: 'rp-i-equalizer', note: eqSummary.value },
   { key: 'playback', title: 'Reproducción', icon: 'rp-i-play', note: playbackSummary.value },
   { key: 'server', title: 'Servidor', icon: 'rp-i-cloud', note: props.server ? `Conectado a ${props.server.name || props.server.url.replace(/^https?:\/\//, '')}` : 'Sin conectar' },
-  { key: 'look', title: 'Apariencia', icon: 'rp-i-palette', note: themes.find((t) => t.value === theme.value)?.label },
+  { key: 'look', title: 'Apariencia', icon: 'rp-i-palette', note: `${themeOf(theme.value).label} · se abre en ${STARTS.find((s) => s.value === start.value)?.label}` },
   { key: 'about', title: 'El Reproductor', icon: 'rp-i-info', note: `Versión ${props.version || '—'}` }
 ])
 </script>

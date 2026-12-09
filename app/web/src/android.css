@@ -10,16 +10,41 @@
    then window.__reproductorScheme; the web view's own prefers-color-scheme sometimes says light with the system in
    dark), else the web view's guess. */
 @media (prefers-color-scheme: dark) {
-  :root:not([data-scheme="light"]):not([data-theme="light"]) {
+  :root:not([data-scheme="light"]):not([data-theme]) {
     --oc-role-surface: #1c1c20; --oc-role-surface-container: #26262b; --oc-role-surface-container-high: #313137;
     --oc-role-outline-variant: #3a3a41; --oc-role-on-surface-variant: #a3a3ad; --oc-role-on-surface: #ededf2; --oc-role-background: #141417;
     color-scheme: dark;
   }
 }
-:root[data-scheme="dark"]:not([data-theme="light"]), :root[data-theme="dark"] {
+:root[data-scheme="dark"]:not([data-theme]), :root[data-theme="dark"] {
   --oc-role-surface: #1c1c20; --oc-role-surface-container: #26262b; --oc-role-surface-container-high: #313137;
   --oc-role-outline-variant: #3a3a41; --oc-role-on-surface-variant: #a3a3ad; --oc-role-on-surface: #ededf2; --oc-role-background: #141417;
   color-scheme: dark;
+}
+/* The other themes (lib/theme.ts THEMES, whose `background` is this one's): their own surfaces, and an accent of their own
+   (ui.css takes it from --rp-theme-accent…) */
+:root[data-theme="black"] {
+  --oc-role-surface: #000000; --oc-role-surface-container: #121214; --oc-role-surface-container-high: #1d1d21;
+  --oc-role-outline-variant: #2a2a2f; --oc-role-on-surface-variant: #9b9ba5; --oc-role-on-surface: #ededf2; --oc-role-background: #000000;
+  color-scheme: dark;
+}
+:root[data-theme="midnight"] {
+  --oc-role-surface: #121a2b; --oc-role-surface-container: #1a2439; --oc-role-surface-container-high: #232f48;
+  --oc-role-outline-variant: #2d3a56; --oc-role-on-surface-variant: #9ba7c3; --oc-role-on-surface: #e8ecf7; --oc-role-background: #0d1321;
+  --rp-theme-accent: #4da3ff; --rp-theme-accent-2: #3b8fe8; --rp-theme-on-accent: #041221;
+  color-scheme: dark;
+}
+:root[data-theme="wine"] {
+  --oc-role-surface: #1f141d; --oc-role-surface-container: #2a1b27; --oc-role-surface-container-high: #352232;
+  --oc-role-outline-variant: #432b3e; --oc-role-on-surface-variant: #b49dae; --oc-role-on-surface: #f3e9f0; --oc-role-background: #170f16;
+  --rp-theme-accent: #e65c9f; --rp-theme-accent-2: #d64a8e; --rp-theme-on-accent: #24060f;
+  color-scheme: dark;
+}
+:root[data-theme="sand"] {
+  --oc-role-surface: #fbf7f0; --oc-role-surface-container: #f0e7d9; --oc-role-surface-container-high: #e6dac7;
+  --oc-role-outline-variant: #dccfba; --oc-role-on-surface-variant: #776a59; --oc-role-on-surface: #2b2318; --oc-role-background: #f6f0e6;
+  --rp-theme-accent: #d2692e; --rp-theme-accent-2: #b4541d; --rp-theme-on-accent: #ffffff;
+  color-scheme: light;
 }
 html, body { margin: 0; height: 100%; font: 15px/1.4 system-ui, Roboto, sans-serif; background: var(--oc-role-background); color: var(--oc-role-on-surface);
   -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
@@ -41,3 +66,7 @@ html, body { margin: 0; height: 100%; font: 15px/1.4 system-ui, Roboto, sans-ser
 .ra-form .rp-input { padding: 10px 12px; font-size: 16px; }
 .ra-theme .rp-chip { font: inherit; font-size: 14px; padding: 7px 16px; }
 .ra-theme .rp-chip:not(.on) { background: transparent; color: inherit; }
+.ra-theme .rp-chip { display: inline-flex; align-items: center; gap: 8px; }
+/* each theme's colours, in its chip: its background with its accent on it */
+.ra-swatch { width: 16px; height: 16px; border-radius: 50%; flex: none; box-shadow: inset 0 0 0 1px rgba(128,128,128,.45);
+  background: linear-gradient(135deg, var(--sw-bg) 50%, var(--sw-accent) 50%); }

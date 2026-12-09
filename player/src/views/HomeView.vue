@@ -64,6 +64,7 @@
           </a>
         </div>
       </section>
+      <YearsLink />
     </template>
   </section>
 </template>
@@ -78,6 +79,7 @@ import { useStore } from '../lib/store'
 import { mine, topFavorites } from '../lib/mine'
 import FavoriteCards from './FavoriteCards.vue'
 import YearBanner from './YearBanner.vue'
+import YearsLink from './YearsLink.vue'
 import ReleaseCard from './ReleaseCard.vue'
 import SongList from './SongList.vue'
 import type { Song } from '../lib/library'

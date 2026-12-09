@@ -77,6 +77,8 @@ export default function App() {
   const [top, setTop] = useState<string | null>(null)
   /** the theme the page shows (chosen in its Ajustes, or the system's) */
   const [chosen, setChosen] = useState<'light' | 'dark' | null>(null)
+  /** that theme's background (its own, for the themes beyond light and dark), or null: the light's or the dark's */
+  const [chosenBackground, setChosenBackground] = useState<string | null>(null)
   const web = useRef<React.ComponentRef<typeof WebView> | null>(null)
   const canGoBack = useRef(false)
   const pending = useRef<string[]>([])
@@ -103,7 +105,8 @@ export default function App() {
   const systemScheme = system === 'dark' ? 'dark' : 'light'
   /** what shows: the theme chosen in the page's Ajustes, else the system's */
   const scheme = chosen || systemScheme
-  useEffect(() => { try { Promise.resolve(SystemUI.setBackgroundColorAsync(scheme === 'dark' ? DARK : LIGHT)).catch(() => {}) } catch (_) {} }, [scheme])
+  const background = (chosen && chosenBackground) || (scheme === 'dark' ? DARK : LIGHT)
+  useEffect(() => { try { Promise.resolve(SystemUI.setBackgroundColorAsync(background)).catch(() => {}) } catch (_) {} }, [background])
   // the page follows the system's theme as the app sees it (the web view's own guess is sometimes wrong)
   // (the system's: the one chosen in Ajustes the page applies itself over it)
   useEffect(() => { web.current?.injectJavaScript(`window.__reproductorScheme && window.__reproductorScheme(${JSON.stringify(systemScheme)}); true;`) }, [systemScheme])
@@ -153,10 +156,10 @@ export default function App() {
       setTop(typeof msg.color === 'string' ? msg.color : null)
     } else if (msg.type === 'theme') {
       setChosen(msg.scheme === 'dark' || msg.scheme === 'light' ? msg.scheme : null)
+      setChosenBackground(typeof msg.background === 'string' && /^#[0-9a-f]{6}$/i.test(msg.background) ? msg.background : null)
     }
   }, [open])
 
-  const background = scheme === 'dark' ? DARK : LIGHT
   return (
     // the page goes under the status bar (Android's edge to edge) and keeps clear of it itself, with the web view's
     // safe-area insets: StatusBar.currentHeight is 0 at times, and the web view tells the inset even below the bar

@@ -1,7 +1,8 @@
 /* El Reproductor. Colours follow OpenCloud's theme (light or dark) through its role variables;
    the accent is the app's green. */
 .rp {
-  --rp-accent: #1fb866; --rp-accent-2: #13a05a; --rp-on-accent: #04170c;
+  /* the app's green, unless the page's theme gives another (the Android app's themes) */
+  --rp-accent: var(--rp-theme-accent, #1fb866); --rp-accent-2: var(--rp-theme-accent-2, #13a05a); --rp-on-accent: var(--rp-theme-on-accent, #04170c);
   --rp-surface: var(--oc-role-surface, #fff);
   --rp-surface-2: var(--oc-role-surface-container, rgba(128,128,128,.07));
   --rp-surface-3: var(--oc-role-surface-container-high, rgba(128,128,128,.14));
@@ -65,7 +66,7 @@
 .rp-section { display: block; }
 .rp-banner { margin: 0; padding: 10px 14px; border-radius: 12px; background: var(--rp-surface-2); }
 .rp-banner-error { color: #c62f42; background: rgba(214,69,69,.1); }
-.rp-strip { margin: 0; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: rgba(31,184,102,.12); color: var(--rp-accent-2); font-weight: 600; }
+.rp-strip { margin: 0; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: color-mix(in srgb, var(--rp-accent) 12%, transparent); color: var(--rp-accent-2); font-weight: 600; }
 .rp-empty { padding: 48px 20px; text-align: center; border-radius: 16px; background: var(--rp-surface-2); display: grid; gap: 10px; justify-items: center; line-height: 1.6; }
 .rp-empty p { margin: 0; max-width: 460px; }
 .rp-empty-icon { font-size: 46px; color: var(--rp-accent); }
@@ -90,7 +91,7 @@
 /* Centred in the rows of buttons it sits in; inside a card's text, at the start of its line. */
 .rp-badge { display: inline-flex; align-items: center; align-self: center; flex: none; line-height: 1.5; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700;
   background: var(--rp-surface-3); color: var(--rp-muted); white-space: nowrap; }
-.rp-badge-done { background: rgba(31,184,102,.16); color: var(--rp-accent-2); }
+.rp-badge-done { background: color-mix(in srgb, var(--rp-accent) 16%, transparent); color: var(--rp-accent-2); }
 .rp-badge-downloading, .rp-badge-wanted, .rp-badge-preview-wanted { background: rgba(80,120,230,.15); color: #4a6fd6; }
 .rp-badge-failed { background: rgba(214,69,69,.14); color: #c62f42; }
 
@@ -146,7 +147,7 @@
 .rp-chips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .rp-chip { display: inline-flex; align-items: center; line-height: 1.3; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--rp-line); cursor: pointer; font-size: 13px; user-select: none; }
 .rp-chip input { display: none; }
-.rp-chip.on { background: rgba(31,184,102,.16); border-color: var(--rp-accent); color: var(--rp-accent-2); font-weight: 650; }
+.rp-chip.on { background: color-mix(in srgb, var(--rp-accent) 16%, transparent); border-color: var(--rp-accent); color: var(--rp-accent-2); font-weight: 650; }
 .rp-rules-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
 
 /* ---- track lists ---- */
@@ -529,7 +530,7 @@ a.rp-strip:hover { filter: brightness(.97); }
 .rp-pbtn.on::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
 /* A song on its way in a list: its badge fills up as it downloads. */
 .rp-badge-progress { position: relative; overflow: hidden; font-variant-numeric: tabular-nums; }
-.rp-badge-progress > i { position: absolute; inset: 0 auto 0 0; background: rgba(31,184,102,.28); transition: width .6s ease; }
+.rp-badge-progress > i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--rp-accent) 28%, transparent); transition: width .6s ease; }
 .rp-badge-progress > span { position: relative; }
 .rp-avatar.rp-avatar-song { border-radius: 6px; }
 .rp-plinks .rp-plink { color: inherit; text-decoration: none; }
@@ -685,7 +686,7 @@ a.rp-strip:hover { filter: brightness(.97); }
 .rp-pbtn.on::after { content: ''; position: absolute; left: 50%; bottom: 0; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: currentColor; }
 /* A song on its way in a list: its badge fills up as it downloads. */
 .rp-badge-progress { position: relative; overflow: hidden; font-variant-numeric: tabular-nums; }
-.rp-badge-progress > i { position: absolute; inset: 0 auto 0 0; background: rgba(31,184,102,.28); transition: width .6s ease; }
+.rp-badge-progress > i { position: absolute; inset: 0 auto 0 0; background: color-mix(in srgb, var(--rp-accent) 28%, transparent); transition: width .6s ease; }
 .rp-badge-progress > span { position: relative; }
 .rp-avatar.rp-avatar-song { border-radius: 6px; }
 .rp-plinks .rp-plink { color: inherit; text-decoration: none; }
@@ -880,6 +881,7 @@ button.rp-dev:hover { background: var(--rp-surface-2); }
 .rp-librow-text { display: grid; gap: 2px; min-width: 0; line-height: 1.25; }
 .rp-librow-text > span { font-size: 15.5px; font-weight: 600; }
 .rp-librow-text small { font-size: 13px; }
+.rp-yearslink .rp-librow-text { flex: 1; }
 .rp-libpage-none { margin: 8px 0; }
 
 /* a song's row on a phone: the title plays it; its actions behind «⋯» */

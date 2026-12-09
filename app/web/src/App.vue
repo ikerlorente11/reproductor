@@ -5,7 +5,8 @@
                     :where="server ? 'tu nube' : pocket ? 'este teléfono' : undefined" here="este teléfono" :open-fetch="hostFetch">
     <template #settings>
       <SettingsView :device="device" :libraries="remotes" :version="version" :server="server?.connection || null" :server-error="serverError"
-                    :saved="savedServer" :connect="connectServer" :disconnect="disconnectServer" :allowed="allowed" />
+                    :saved="savedServer" :connect="connectServer" :disconnect="disconnectServer" :allowed="allowed"
+                    :downloads="!!(server || pocket)" />
     </template>
   </ReproductorShell>
 </template>
@@ -20,6 +21,7 @@ import 'reproductor-player/ui.css'
 import { androidDevice, androidOffline, androidSystem, cloud, host, hostFetch, hostUrl, info, nativeOutput, openUri, secrets, tellApp } from './lib/host'
 import { connect, disconnect, resume, savedConnection, type Connection, type Server } from './lib/server'
 import SettingsView from './SettingsView.vue'
+import { rememberView, startView } from './lib/start'
 
 /**
  * El Reproductor for Android: the shared app (reproductor-player) over the music of this phone (Android's media index,
@@ -99,14 +101,17 @@ const canStream = ref(false)
 const hostFeatures = ref<string[]>([])
 
 const readHash = (): View => viewFromQuery(Object.fromEntries(new URLSearchParams(location.hash.replace(/^#/, ''))))
-const view = ref<View>(readHash())
 function navigate(next: View, replace = false) {
   const hash = '#' + new URLSearchParams(queryFromView(next)).toString()
   if (replace) history.replaceState(null, '', hash)
   else if (hash !== location.hash) history.pushState(null, '', hash)
   view.value = next
+  rememberView(next)
 }
-const onPop = () => { view.value = readHash() }
+// opened afresh (no page in the hash): the page chosen in Ajustes › Apariencia (lib/start.ts)
+const view = ref<View>(location.hash.length > 1 ? readHash() : startView())
+if (location.hash.length <= 1) history.replaceState(null, '', '#' + new URLSearchParams(queryFromView(view.value)).toString())
+const onPop = () => { view.value = readHash(); rememberView(view.value) }
 
 /** Links meant for a new tab (a song on YouTube, a source's page) open in the system's browser. */
 function onLink(e: MouseEvent) {
@@ -164,6 +169,8 @@ onMounted(async () => {
   const quick = saved ? await resume(saved).catch(() => null) : null
   if (quick) server.value = quick
   const checked = saved ? checkServer(saved, quick) : null
+  // opened on Descargas with nothing that downloads (no server, and this app's host cannot): Inicio instead
+  if (view.value.v === 'downloads' && !server.value && !saved && !pocket.value) navigate({ v: 'home' }, true)
   await device.start().catch((err) => { device.state.error = String(err?.message || err) })
   remotes.start()
   tellApp({ type: 'ready' })

@@ -44,6 +44,7 @@
           </a>
         </div>
       </section>
+      <YearsLink />
     </template>
   </section>
 </template>
@@ -56,6 +57,7 @@ import DeviceAlbumCard from './DeviceAlbumCard.vue'
 import FavoriteCards from './FavoriteCards.vue'
 import SongList from './SongList.vue'
 import YearBanner from './YearBanner.vue'
+import YearsLink from './YearsLink.vue'
 
 /** Home without a server: the lists and artists you listen to most, what came in lately, your most played songs and your artists. */
 const { device, go, notify } = useStore()
