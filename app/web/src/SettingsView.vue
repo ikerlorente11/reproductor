@@ -87,6 +87,14 @@
     <template #about>
       <section class="ra-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="ra-news-h">Novedades de la 0.7.0</h3>
+        <ul class="ra-news">
+          <li>Temas nuevos además de claro y oscuro: Negro (negro puro), Medianoche, Vino y Arena, cada uno con su color (Ajustes › Apariencia).</li>
+          <li>Elige en qué página se abre la app: Inicio, Buscar, Tu biblioteca, Descargas o donde lo dejaste (Ajustes › Apariencia).</li>
+          <li>Vuelve el corazón: «Me gusta» en el reproductor y en las canciones, y «Me gusta» como una lista más de Tu biblioteca.</li>
+          <li>Si una canción que eliges no se puede reproducir, se queda en ella y te dice por qué (▶ la intenta otra vez), en vez de saltar a otras. Al ir de una a otra solas, se para tras tres fallos seguidos o sin conexión.</li>
+          <li>«Tus bandas sonoras» pasa al final de Inicio.</li>
+        </ul>
         <h3 class="ra-news-h">Novedades de la 0.6.0</h3>
         <ul class="ra-news">
           <li>«Tu banda sonora»: tu año en música, en historias (tus artistas, canciones, horas, rachas…), con un trozo de cada canción y una imagen para compartir. En diciembre sale en Inicio; los de otros años, en Tu biblioteca.</li>
