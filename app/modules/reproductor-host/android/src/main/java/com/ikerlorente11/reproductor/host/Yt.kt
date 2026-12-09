@@ -95,33 +95,38 @@ class Yt(private val client: OkHttpClient) {
         return hits
     }
 
-    /** The song's video: by its ISRC (the recording's own code: that very version) if a result as long comes; else,
-     *  among the first songs for «artist title», the one most alike (its artist, its title, its length). */
+    /** The song's video: by its ISRC (the recording's own code: that very version) if a result as long comes with its
+     *  artist or its title; else, among the first songs for «artist title», the one most alike (its artist, its title,
+     *  its length), if it looks like it in two of the three. Searching an ISRC is a text search: it brings any song (an
+     *  audiobook, someone else's song as long), and the first one as long played instead of the asked one. */
     fun search(artist: String, title: String, duration: Long, isrc: String = ""): String {
         val key = "$artist\n$title\n$isrc"
         found[key]?.let { return it.ifEmpty { throw NotFound() } }
         val t = System.currentTimeMillis()
         val close = { length: Long, by: Long -> duration == 0L || length == 0L || kotlin.math.abs(length - duration) <= by }
+        val wantedArtist = plain(artist)
+        val wantedTitle = plain(title)
+        val sameArtist = { h: Hit -> plain(h.meta).contains(wantedArtist) }
+        val sameTitle = { h: Hit -> plain(h.title).let { it.isNotEmpty() && (it.contains(wantedTitle) || wantedTitle.contains(it)) } }
         var best: String? = null
         var how = ""
         if (isrc.isNotEmpty()) {
-            best = try { songsFor(isrc).take(3).firstOrNull { close(it.length, 5) }?.id } catch (_: Exception) { null }
+            best = try { songsFor(isrc).take(3).firstOrNull { close(it.length, 5) && (sameArtist(it) || sameTitle(it)) }?.id } catch (_: Exception) { null }
             how = "ISRC"
         }
         if (best == null) {
             val hits = songsFor("$artist $title")
-            val wantedArtist = plain(artist)
-            val wantedTitle = plain(title)
             fun score(h: Hit): Int {
                 var n = 0
-                if (plain(h.meta).contains(wantedArtist)) n += 2
-                val found = plain(h.title)
-                if (found.isNotEmpty() && (found.contains(wantedTitle) || wantedTitle.contains(found))) n += 2
+                if (sameArtist(h)) n += 2
+                if (sameTitle(h)) n += 2
                 if (duration > 0 && h.length > 0) n += when (kotlin.math.abs(h.length - duration)) { in 0..3 -> 2; in 4..8 -> 1; else -> 0 }
                 return n
             }
-            // the most alike of the first five (the first of them on a tie)
-            best = hits.take(5).withIndex().maxWithOrNull(compareBy({ score(it.value) }, { -it.index }))?.value?.id
+            // the most alike of the first five (the first of them on a tie), if it is alike in two things of the three:
+            // else nothing, rather than another song
+            best = hits.take(5).withIndex().maxWithOrNull(compareBy({ score(it.value) }, { -it.index }))?.value
+                ?.takeIf { score(it) >= MIN_ALIKE }?.id
             how = "artista y título"
         }
         Log.i(TAG, "yt: buscar «$artist – $title» ($how) ${System.currentTimeMillis() - t} ms → ${best ?: "nada"}")
@@ -262,6 +267,8 @@ class Yt(private val client: OkHttpClient) {
         /** YouTube Music's search, only songs */
         private const val SONGS_ONLY = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
         private const val SESSION_MS = 3_600_000L
+        /** how alike a result found by «artist title» must be (artist and title 2 each, length up to 2): two things of the three */
+        private const val MIN_ALIKE = 3
         private const val PIECE = 4L shl 20
         private const val FIRST_PIECE = 256L shl 10
         private const val FIRST_KEPT = 60
