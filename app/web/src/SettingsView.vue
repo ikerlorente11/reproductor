@@ -87,6 +87,12 @@
     <template #about>
       <section class="ra-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="ra-news-h">Novedades de la 0.7.1</h3>
+        <ul class="ra-news">
+          <li>«Me gusta» es el mismo en todos tus dispositivos (con tu servidor): lo que marcas en el ordenador sale en el móvil, y al revés.</li>
+          <li>Arrastra hacia abajo desde arriba de una página para refrescarla.</li>
+          <li>Las canciones que suenan desde YouTube Music ya no pueden sonar como otra distinta: si no la encuentra, te dice que no está.</li>
+        </ul>
         <h3 class="ra-news-h">Novedades de la 0.7.0</h3>
         <ul class="ra-news">
           <li>Temas nuevos además de claro y oscuro: Negro (negro puro), Medianoche, Vino y Arena, cada uno con su color (Ajustes › Apariencia).</li>
