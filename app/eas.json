@@ -22,5 +22,13 @@
       "android": { "buildType": "app-bundle" },
       "channel": "production"
     }
+  },
+  "submit": {
+    "production": {
+      "android": {
+        "track": "internal",
+        "releaseStatus": "completed"
+      }
+    }
   }
 }

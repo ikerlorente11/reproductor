@@ -60,9 +60,12 @@ Expo Go no sirve: la app necesita su módulo nativo. Se usa una **development bu
 
 Las versiones se compilan en local (sin EAS Build) y van a Play (`com.ikerlorente11.reproductor`, prueba interna).
 
-- Firma: `plugins/withLocalSigning.js` firma la release con `credentials.json` + `credentials/reproductor-upload.jks` (la
-  clave de subida, fuera de git; copia en `~/.android-keys/`). Sin ellos, con la clave de debug.
-- Versión nueva para Play: subir `android.versionCode` en `app.json` y, desde `C:eppp`:
+- Firma: `plugins/withLocalSigning.js` firma la release con `credentials.json` y la clave que indica su `keystorePath`
+  (aquí `credentials/reproductor-upload.jks`, fuera de git). Sin ellos, con la clave de debug.
+  La clave de subida y la cuenta de servicio de Play están guardadas en EAS. En un PC nuevo,
+  `npx eas-cli credentials -p android` → perfil `production` → *credentials.json: Upload/Download* →
+  *Download credentials from EAS to credentials.json* deja `credentials.json` y `credentials/android/keystore.jks`.
+- Versión nueva para Play: subir `android.versionCode` en `app.json` y, desde `C:\rep\app`:
 
   ```
   npm --prefix web run build && node scripts/zip-web.mjs
@@ -70,7 +73,9 @@ Las versiones se compilan en local (sin EAS Build) y van a Play (`com.ikerlorent
   cd android && ./gradlew bundleRelease assembleRelease      # AAB para Play, APK para instalar a mano
   ```
 
-  El AAB (~50 MB) se sube a mano en Play Console.
+  El AAB (~50 MB) va a Play (prueba interna) con la cuenta de servicio de EAS, desde `app`:
+  `npx eas-cli submit -p android --profile production --path android/app/build/outputs/bundle/release/app-release.aab`
+  (o a mano en Play Console).
 - Sin tocar Kotlin ni `app.json`, por OTA (`expo-updates`, canal `production`): `npm run update`. Lleva el JS y la
   página (`assets/web.zip`). `runtimeVersion` sigue a `version`: subir `version` obliga a una versión nueva en Play.
 - Ficha de Play: `store/` (textos en `ficha.txt`; gráficos con `make_icon.py` y `make_store.py`; capturas de
