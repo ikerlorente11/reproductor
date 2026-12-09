@@ -52,9 +52,11 @@ const keep = (s: Song): Song => JSON.parse(JSON.stringify(s))
 // ---- likes ----
 const likedKeys = computed(() => new Set(mine.likes.map((l) => l.song.key)))
 export const isLiked = (song: Song | null | undefined) => !!song && likedKeys.value.has(song.key)
+/** the songs taken out of «Me gusta» here this session, and when: another device's older like does not bring them back */
+export const unlikedHere = new Map<string, number>()
 export function toggleLike(song: Song): boolean {
   const i = mine.likes.findIndex((l) => l.song.key === song.key)
-  if (i >= 0) { mine.likes.splice(i, 1); logEvent('unlike', { song }); return false }
+  if (i >= 0) { mine.likes.splice(i, 1); unlikedHere.set(song.key, Date.now()); logEvent('unlike', { song }); return false }
   mine.likes.unshift({ song: keep(song), at: Date.now() })
   logEvent('like', { song })
   return true

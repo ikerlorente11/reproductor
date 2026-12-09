@@ -124,3 +124,32 @@ assert.equal((await sharedYear(local)).plays.length, 5)
 stopDiary()
 assert.equal((await sharedYear(local)).plays.length, 3)
 console.log('diarysync: ok')
+
+// «Me gusta», the same on every device: of each song the last change wins
+{
+  const { mergeLikes } = await import('../src/lib/diarysync.ts')
+  const yt = (n: number): Song => ({ key: `yt:${n}`, path: '', title: `T${n}`, artist: 'A', album: 'D', cover: null, duration: 200,
+                                     stream: { artist: 'A', title: `T${n}`, duration: 200, isrc: null } })
+  const told = (s: Song) => ({ ...s, src: 'stream', first: null, last: 0 })
+  const local = [{ song: yt(1), at: 50 }, { song: yt(2), at: 40 }, { song: yt(3), at: 30 }, { song: mineSong, at: 20 }]
+  const remote = [
+    { key: 'yt:1', liked: true, at: 50, song: told(yt(1)) },          // the same
+    { key: 'yt:2', liked: false, at: 45, song: null },                 // taken out on the computer after: out
+    { key: 'yt:3', liked: false, at: 10, song: null },                 // taken out there before it was liked here: stays
+    { key: 'yt:4', liked: true, at: 60, song: told(yt(4)) },          // liked on the computer: comes
+    { key: 'yt:5', liked: true, at: 35, song: told(yt(5)) },          // liked there, taken out here after: does not come
+    { key: 'dev:9@@pc', liked: true, at: 5, song: { ...told(yt(9)), key: 'dev:9@@pc', device: '9', path: '/x', stream: undefined } }
+  ]
+  const { likes, unsent } = mergeLikes(local, remote, 'tel', new Map([['yt:5', 36]]), 25)
+  assert.deepEqual(likes.map((l) => l.song.key), ['yt:4', 'yt:1', 'yt:3', 'dev:42', 'dev:9@@pc'])
+  // another device's song plays here from YouTube Music, not from that device
+  const other = likes.find((l) => l.song.key === 'dev:9@@pc')!.song
+  assert.equal(other.device, undefined)
+  assert.deepEqual(other.stream, { artist: 'A', title: 'T9', duration: 200, isrc: null })
+  // what the server does not know (this device's own song, `dev:42@@tel` there), told; what was liked just now waits for the diary
+  assert.deepEqual(unsent.map((l) => l.song.key), ['dev:42'])
+  assert.deepEqual(mergeLikes(local, [], 'tel', new Map(), 25).unsent.map((l) => l.song.key), ['dev:42'])
+  // the server's keys of this device's songs are this device's own
+  assert.deepEqual(mergeLikes([], [{ key: 'dev:42@@tel', liked: true, at: 5, song: { ...told(mineSong), key: 'dev:42@@tel' } }], 'tel').likes.map((l) => l.song.key), ['dev:42'])
+  console.log('likes ok')
+}

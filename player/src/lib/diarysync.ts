@@ -8,8 +8,9 @@
  * from YouTube Music, where the app can.
  */
 import { reactive, ref } from 'vue'
-import type { Api, RemoteDiary } from './api.ts'
-import { diaryOutbox, diaryPending, diarySent, mergeSong, onDiaryWrite, type DiaryBatch, type DiaryEvent, type DiarySong, type DiaryYear, type Listen } from './diary.ts'
+import type { Api, RemoteDiary, RemoteLike } from './api.ts'
+import { diaryOutbox, diaryPending, diarySent, logEvent, mergeSong, onDiaryWrite, songOfDiary, type DiaryBatch, type DiaryEvent, type DiarySong, type DiaryYear, type Listen } from './diary.ts'
+import { mine, unlikedHere, type Liked } from './mine.ts'
 
 const MARK = '@@'
 const own = (key: string) => key.startsWith('dev:') || key.startsWith('pocket:')
@@ -118,7 +119,8 @@ function soon(ms = 5000) {
   timer = setTimeout(() => { timer = null; sendDiary() }, ms)
 }
 
-/** Starts sharing the diary with the server (connected, as device `deviceId`); gives back when the first sending ends. */
+/** Starts sharing the diary with the server (connected, as device `deviceId`); gives back when the first sending ends.
+ *  «Me gusta» is joined to every device's then, on coming back to the app and every few minutes. */
 export function startDiary(server: Api, deviceId: string): Promise<void> {
   stopDiary()
   api = server
@@ -126,11 +128,17 @@ export function startDiary(server: Api, deviceId: string): Promise<void> {
   diaryShared.value = true
   stops.push(onDiaryWrite(() => soon()))
   if (typeof document !== 'undefined') {
-    const onVisible = () => { if (document.visibilityState === 'visible') soon(1000) }
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      soon(1000)
+      if (Date.now() - likesAsked > 30_000) syncLikes()
+    }
     document.addEventListener('visibilitychange', onVisible)
     stops.push(() => document.removeEventListener('visibilitychange', onVisible))
   }
-  return sendDiary()
+  const every = setInterval(() => syncLikes(), LIKES_EVERY)
+  stops.push(() => clearInterval(every))
+  return sendDiary().then(() => syncLikes())
 }
 export function stopDiary() {
   if (timer) { clearTimeout(timer); timer = null }
@@ -138,6 +146,58 @@ export function stopDiary() {
   api = null
   device = ''
   diaryShared.value = false
+}
+
+// ---- «Me gusta», the same on every device ----
+const LIKES_EVERY = 5 * 60_000
+let likesAsked = 0
+let syncingLikes: Promise<void> | null = null
+
+/** «Me gusta» here (`local`) joined to every device's (`remote`: the server's, from the diary). Of each song the last
+ *  change wins: a like here newer than an unlike there stays, an unlike there newer than the like here takes it out, and
+ *  another device's like comes (unless taken out here after it: `unlikedHere`). What the server does not know (liked
+ *  before the diary, or with no server; liked before `before`, not just now) stays, and is to be told (`unsent`). */
+export function mergeLikes(local: Liked[], remote: RemoteLike[], device: string, unliked: Map<string, number> = new Map(), before = Infinity):
+    { likes: Liked[]; unsent: Liked[] } {
+  const there = new Map(remote.map((r) => [keyDown(r.key, device), r]))
+  const likes: Liked[] = []
+  const unsent: Liked[] = []
+  for (const l of local) {
+    const r = there.get(l.song.key)
+    if (!r) { likes.push(l); if (l.at < before) unsent.push(l); continue }
+    if (r.liked || l.at > r.at) likes.push(l)
+  }
+  const here = new Set(local.map((l) => l.song.key))
+  for (const [key, r] of there) {
+    if (!r.liked || here.has(key) || !r.song || (unliked.get(key) ?? -Infinity) >= r.at) continue
+    const told = r.song as Omit<DiarySong, 'first'> & { first: number | null }
+    const song = songOfDiary(elsewhere({ ...told, key, first: told.first ?? Infinity }))
+    if (song) likes.push({ song, at: r.at })
+  }
+  likes.sort((a, b) => b.at - a.at)
+  return { likes, unsent }
+}
+
+/** «Me gusta» joined to every device's: what this device recorded goes first (so the server knows it), then the server's
+ *  is asked and joined; what it did not know is told. Nothing changes if it cannot be done (no network). */
+export function syncLikes(): Promise<void> {
+  if (!api || !device) return Promise.resolve()
+  if (syncingLikes) return syncingLikes
+  const server = api
+  const me = device
+  likesAsked = Date.now()
+  syncingLikes = (async () => {
+    const started = Date.now()
+    await sendDiary()
+    if (diaryState.error) return
+    const remote = await (async () => server.likes())().catch(() => null)
+    if (!remote || api !== server) return
+    const { likes, unsent } = mergeLikes(mine.likes, remote, me, unlikedHere, started)
+    const keys = (ls: Liked[]) => ls.map((l) => l.song.key).join('\n')
+    if (keys(likes) !== keys(mine.likes)) mine.likes.splice(0, mine.likes.length, ...likes)
+    for (const l of unsent) await logEvent('like', { song: l.song, at: l.at })
+  })().finally(() => { syncingLikes = null })
+  return syncingLikes
 }
 
 // ---- reading ----

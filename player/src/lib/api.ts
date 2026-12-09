@@ -408,6 +408,8 @@ function logged<T>(kind: DiaryEventKind, extra: (r: T) => Parameters<typeof logE
 
 /** The diary of every device of the user between two moments, as the server keeps it (diarysync.ts reads it). */
 export interface RemoteDiary { plays: unknown[]; events: unknown[]; songs: unknown[] }
+/** A song of «Me gusta» on any device, from the diary: as its last like or unlike left it, and when (its song, liked). */
+export interface RemoteLike { key: string; liked: boolean; at: number; song: unknown | null }
 
 export class Api {
   /** `mintAppToken`: makes an app password the service keeps to download in the background (the web mints one
@@ -602,6 +604,7 @@ export class Api {
   /** between two moments (ms since 1970) */
   diary(from: number, to: number) { return this.call<RemoteDiary>(`/api/diary?from=${from}&to=${to}`) }
   // ---- the player's settings, the same on every device of the user (prefs.ts) ----
+  likes() { return this.call<RemoteLike[]>('/api/likes') }
   prefs() { return this.call<{ prefs: Record<string, any>; updated: number }>('/api/prefs') }
   putPrefs(prefs: object, updated: number) {
     return this.call<{ kept: boolean; prefs: Record<string, any>; updated: number }>('/api/prefs', { method: 'PUT', body: JSON.stringify({ prefs, updated }) })
