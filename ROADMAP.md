@@ -256,6 +256,28 @@ Resultados en `karaoke/fase0/LEEME.md`.
   retraso más ~20 ms del propio micro; con una tele de 300 ms calibrada, 9.998; sin calibrar y llegando 240 ms tarde,
   9.844 (la alineación lo encuentra en las primeras notas). Falta probarlo con la tele y el micro de verdad.
 
+### Fase 6: letras generadas
+Para las canciones que no tienen letra en ninguna fuente (Deezer, LRCLIB, un `.lrc`): el paquete karaoke la escribe
+con Whisper a partir de la voz separada, y se puede corregir a mano. Prueba con las 10 canciones de la fase 0 en
+`karaoke/fase0/LEEME.md` («Letras generadas»).
+- [x] **Paquete 0.2.0**: `karaoke.exe letra <carpeta> --modelo <whisper> [--idioma xx]` → `letra.json` (líneas con
+  inicio y fin, y los tiempos de cada palabra). `letra.py`: faster-whisper (CTranslate2, CPU int8) con
+  `large-v3-turbo`, su filtro de voz, sin las frases que Whisper se inventa en lo instrumental, y las líneas cortadas
+  como en una letra (puntuación, la mayúscula de cada verso, las pausas; nunca tras «y», «de», «the»…). El modelo
+  (1,6 GB, Hugging Face fijado a una revisión) no va en el paquete: la app lo baja la primera vez. Sin publicar.
+- [x] **Escritorio**: «Generar letra» en el panel de la letra cuando no hay ninguna (con el idioma, si lo adivina mal);
+  va antes que la cola de la Mesa, separa la canción si no lo estaba, y sigue aunque se cierre el panel. →
+  `karaoke_letra*` en `karaoke.rs`; lo escrito se guarda en `<app data>/letras/` (`letras.rs`), fuera de la caché.
+- [x] **Servidor**: `PUT/DELETE /api/lyrics/generated`, la misma para todos; `/api/lyrics` la da como fuente
+  «Generada» cuando nadie la tiene sincronizada (Deezer o LRCLIB ganan si algún día la tienen). Gana la versión más
+  nueva. Lo escrito o corregido sin servidor se sube solo al conectar (y cada 10 minutos).
+- [x] **Editar**: en las letras generadas (también en la web y el móvil, que no las escriben): el texto de cada línea
+  con los tiempos quietos; Intro parte la línea donde está el cursor, «Unir ↓» la junta con la siguiente; «Generar
+  de nuevo» (avisa si estaba corregida) y «Quitar». → `player/src/lib/generadas.ts`, `LyricsPanel.vue`.
+- [ ] Probarlo en la app con el paquete 0.2.0 (sin publicar aún) y publicar `karaoke-v0.2.0`.
+- Limitación conocida: el filtro de voz de Whisper se come la voz susurrada (en *Keine Lust* se salta los 2 primeros
+  minutos); para eso está «Editar», o se ajustará el filtro si pasa a menudo.
+
 ### Pendiente
 - [ ] Duelo y dueto a la vez con dos micros (la lógica ya preparada en las fases 2 y 4).
 - [ ] Añadir canciones desde el móvil; el karaoke en Android.

@@ -306,6 +306,7 @@ import { MESA, Mesa } from '../karaoke/mesa'
 import { ESCENARIO, Escenario, type PantallasKaraoke } from '../karaoke/escenario'
 import EscenarioView from '../karaoke/EscenarioView.vue'
 import { lyricsOf } from '../lib/lyrics'
+import { GeneradorLetras, subirPendientes, type AlmacenLetras } from '../lib/generadas'
 import type { KaraokeProcesado } from '../karaoke/procesado'
 
 /**
@@ -356,6 +357,8 @@ const props = defineProps<{
   karaoke?: KaraokeProcesado | null
   /** how the app puts the karaoke's stage on screen (another window on the TV, the whole screen) */
   karaokePantallas?: PantallasKaraoke | null
+  /** where the app keeps the lyrics written on it (the desktop's; with `karaoke`, its pack writes them) */
+  letras?: AlmacenLetras | null
 }>()
 
 const server = !!props.api
@@ -709,13 +712,24 @@ const library = reactive({ artists: allArtists, albums, lists, folders: computed
 // the karaoke: its table (who sings, the queue, what was sung), kept on this device; its queue, prepared by the app
 const mesa = props.karaoke ? new Mesa(props.karaoke, {
   url: async (c) => (await files.play(c as Song)).url,
-  letra: (c) => lyricsOf(c as Song, { api: server && !pocket ? api : null, device })
+  letra: (c) => lyricsOf(c as Song, { api: server && !pocket ? api : null, device, letras: props.letras || null })
 }) : null
+// the lyrics no source has, written by the karaoke pack on this PC (and corrected by hand) — kept here, and on the server
+const generador = props.letras && props.karaoke?.backend.letras
+  ? new GeneradorLetras(props.karaoke.backend.letras, props.letras, { api: () => (server && !pocket ? api : null), url: async (s) => (await files.play(s)).url, notify })
+  : null
+if (generador) generador.refresh().catch(() => {})
+if (props.letras && server && !pocket) {
+  // what was written or corrected without the server, to it (now and every 10 minutes, in case it was down)
+  const pendientes = () => subirPendientes(api, props.letras!).catch(() => 0)
+  setTimeout(pendientes, 15_000)
+  setInterval(pendientes, 600_000)
+}
 if (mesa) provide(MESA, mesa)
 // its stage: on the TV (a window of its own) or over this one; the music that was playing, paused
 const escenario = mesa ? new Escenario(mesa, props.karaokePantallas || null, { antes: () => pausePlayer() }) : null
 if (escenario) provide(ESCENARIO, escenario)
-provide(STORE, { api, server, pocket, device, engine, offline, memo, musicRoot, cloudName, where, here, cloud, files, openFetch: props.openFetch || null, mini: props.miniWindow || null, library, state, refreshFollows, refreshPlaylists, refreshDownloads, go, view, notify, sl, remove })
+provide(STORE, { api, server, pocket, device, engine, offline, memo, musicRoot, cloudName, where, here, cloud, files, openFetch: props.openFetch || null, mini: props.miniWindow || null, letras: { almacen: props.letras || null, generador }, library, state, refreshFollows, refreshPlaylists, refreshDownloads, go, view, notify, sl, remove })
 
 // ---- folders of the music root (the music that is not by followed artist yet) ----
 const folders = ref<{ path: string; name: string }[]>([])

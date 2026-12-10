@@ -8,6 +8,7 @@ import type { Memo } from './memo.ts'
 import type { Song } from './library.ts'
 import type { Soundlift } from './soundlift.ts'
 import type { View } from './views.ts'
+import type { AlmacenLetras, GeneradorLetras } from './generadas.ts'
 
 export { queryFromView, viewFromQuery, type View } from './views.ts'
 
@@ -84,6 +85,8 @@ export interface Store {
   openFetch: ((url: string, init?: RequestInit) => Promise<Response>) | null
   /** the mini player's window, when the app has one (the desktop's) */
   mini: MiniWindow | null
+  /** the lyrics written on this device (the desktop's) and its karaoke pack writing them, when the app can */
+  letras: { almacen: AlmacenLetras | null; generador: GeneradorLetras | null }
   /** the library's lists, artists and folders (what the sidebar shows), and whether they have loaded */
   library: { artists: LibraryEntry[]; albums: LibraryEntry[]; lists: LibraryEntry[]; folders: LibraryEntry[]; loaded: boolean }
   state: { follows: Follow[]; playlists: PlaylistSummary[]; downloads: Downloads; albums: Release[]; loaded: boolean; connected: boolean; error: string }

@@ -358,15 +358,17 @@ export interface SpotifyChoices {
 
 export interface Lyrics {
   found: boolean
-  /** where they came from: Deezer, Musixmatch or LRCLIB */
+  /** where they came from: Deezer, LRCLIB, «archivo .lrc» or «Generada» (written by a karaoke pack, generadas.ts) */
   source: string | null
   instrumental: boolean
-  /** lines with the second they start at */
-  synced: { t: number; text: string }[] | null
+  /** lines with the second they start at (generated ones: also where they end and each word's times) */
+  synced: { t: number; text: string; e?: number; palabras?: { t: number; e: number; w: string }[] }[] | null
   plain: string | null
   /** which song a hand-made shift belongs to, and that shift in seconds (+: later), the same for everyone */
   key: string
   offset: number
+  /** generated lyrics: what Whisper heard, with which model, whether someone corrected them, and when (seconds) */
+  generated?: { language: string; model: string; edited: boolean; updated: number }
 }
 
 export type DeviceKind = 'web' | 'desktop' | 'android'
@@ -477,6 +479,14 @@ export class Api {
   /** Shift a song's synced lyrics for everyone (0: as they came). */
   setLyricsOffset(key: string, source: string, offset: number) {
     return this.call<{ offset: number }>('/api/lyrics/offset', { method: 'PUT', body: JSON.stringify({ key, source, offset }) })
+  }
+  /** Lyrics a karaoke pack wrote (or someone corrected), for everyone; the server keeps the newest (`updated`). */
+  saveGeneratedLyrics(body: { artist: string; title: string; lines: { t: number; e: number; text: string; palabras?: { t: number; e: number; w: string }[] }[];
+                              language: string; model: string; edited: boolean; updated: number }) {
+    return this.call<{ language: string; model: string; edited: boolean; updated: number }>('/api/lyrics/generated', { method: 'PUT', body: JSON.stringify(body) })
+  }
+  dropGeneratedLyrics(artist: string, title: string) {
+    return this.call<{ ok: boolean }>(`/api/lyrics/generated?${new URLSearchParams({ artist, title })}`, { method: 'DELETE' })
   }
   /** `quick`: the releases at once, without deciding yet what following would download ('preview-pending'). */
   artist(id: number, quick = false) { return this.call<ArtistPage>(`/api/artists/${id}${quick ? '?quick=true' : ''}`) }

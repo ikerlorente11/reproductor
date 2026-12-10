@@ -5,11 +5,13 @@
  * pages say which songs, in order, at each change of the queue (`setCola`), and follow how each one goes.
  */
 import { reactive } from 'vue'
+import type { LetrasBackend } from '../lib/generadas.ts'
 
 /** A song for the karaoke: its key, the URL it plays from (the app fetches it from there) and its name. */
 export interface Pedido { clave: string; url: string; titulo?: string }
 
-export type Estado = 'pendiente' | 'obteniendo' | 'leyendo' | 'separando' | 'melodia' | 'guardando' | 'lista' | 'error'
+/** `modelo` (Whisper's model downloading) and `transcribiendo` only while writing a song's lyrics (generadas.ts) */
+export type Estado = 'pendiente' | 'obteniendo' | 'leyendo' | 'separando' | 'melodia' | 'guardando' | 'modelo' | 'transcribiendo' | 'lista' | 'error'
 
 /** How a song goes; `progreso` is 0–1 within the step. */
 export interface Trabajo {
@@ -68,13 +70,17 @@ export interface KaraokeBackend {
   /** the cache's limit (bytes; null: the default, 5 GB) */
   setLimite(bytes: number | null): Promise<void>
   vaciar(): Promise<void>
+  /** the pack writing the lyrics no source has (0.2.0 on), when the app can */
+  letras?: LetrasBackend
 }
 
 /** How far along a song is, as a whole (0–1): fetching and reading are quick, separating is most of it. */
 export function avance(t: Pick<Trabajo, 'estado' | 'progreso'>): number {
   const pasos: Record<Estado, [number, number]> = {
     pendiente: [0, 0], obteniendo: [0, 0.05], leyendo: [0.05, 0.08], separando: [0.08, 0.92], melodia: [0.92, 0.96],
-    guardando: [0.96, 1], lista: [1, 1], error: [0, 0]
+    guardando: [0.96, 1], lista: [1, 1], error: [0, 0],
+    // the lyrics' steps come after the separation (the lyrics panel draws them itself)
+    modelo: [1, 1], transcribiendo: [1, 1]
   }
   const [a, b] = pasos[t.estado]
   return a + (b - a) * Math.min(1, Math.max(0, t.progreso || 0))

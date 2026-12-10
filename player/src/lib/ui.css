@@ -1347,3 +1347,16 @@ a.rp-info-artist:hover { background: var(--rp-surface-2); }
 /* nor the ▶ in place of the number on a row touched once (the sticky hover of a phone) */
 .rp-phone .rp-tracks li:not(.on):hover .rp-tplay .rp-tnum { display: inline; }
 .rp-phone .rp-tracks li:not(.on):hover .rp-tplay .rp-ticon, .rp-phone .rp-tracks li:not(.on):hover .rp-tplay:has(.rp-tcover) .rp-ticon { display: none; }
+/* ---- lyrics written by the karaoke pack, and corrected by hand ---- */
+.rp-lyrics-gen { display: grid; gap: 10px; justify-items: center; max-width: 420px; margin: 0 auto; }
+.rp-lyrics-gen > p { margin: 0; }
+.rp-lyrics-gen .rp-dl-bar { width: 100%; max-width: 320px; }
+.rp-lyrics-gen select.rp-input { padding: 5px 10px; font-size: 13px; }
+.rp-lyrics-editing { padding: 12px 4px; text-align: left; -webkit-mask-image: none; mask-image: none; scrollbar-width: thin; }
+.rp-lyrics-edit { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rp-lyrics-edit li { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 8px; }
+.rp-lyrics-edit li.on { background: color-mix(in srgb, var(--rp-accent) 14%, transparent); }
+.rp-lyrics-edit .rp-input { flex: 1; min-width: 0; font-size: 14px; }
+.rp-lyrics-time { flex: none; width: 46px; padding: 0; border: 0; background: none; color: var(--rp-muted, inherit); opacity: .7;
+  font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; cursor: pointer; text-align: right; }
+.rp-lyrics-time:hover { opacity: 1; color: var(--rp-accent-2); }

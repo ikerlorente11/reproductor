@@ -5,6 +5,7 @@
 import type { Api, Lyrics } from './api.ts'
 import type { DeviceLibrary } from './device.ts'
 import type { Song } from './library.ts'
+import { type AlmacenLetras, aLyrics, guardada, juntar } from './generadas.ts'
 
 const OFFSETS = 'reproductor.lyrics.offsets'
 
@@ -71,9 +72,22 @@ function fromLrclib(hit: any, key: string, offset: number): Lyrics {
 }
 
 /** Where a song's lyrics come from: a song of the device may bring its own .lrc; else the server (which asks Deezer and
- *  LRCLIB), when there is one with lyrics (not pocket.ts's); else LRCLIB. */
-export async function lyricsOf(song: Song, from: { api?: Api | null; device?: DeviceLibrary | null }): Promise<Lyrics> {
+ *  LRCLIB, and has the generated ones), when there is one with lyrics (not pocket.ts's); else LRCLIB. When none has
+ *  them synced, the ones written on this PC (`letras`, the desktop's: generadas.ts), also when nobody answers. */
+export async function lyricsOf(song: Song, from: { api?: Api | null; device?: DeviceLibrary | null; letras?: AlmacenLetras | null }): Promise<Lyrics> {
   const lrc = song.device && from.device?.backend.lyrics ? await from.device.backend.lyrics(song.device).catch(() => null) : null
-  if (lrc || !from.api || from.api.pocket) return localLyrics(song, lrc)
-  return from.api.lyrics(song.artist, song.title, song.album, song.duration, song.trackId)
+  if (lrc) return localLyrics(song, lrc)
+  const server = from.api && !from.api.pocket ? from.api : null
+  let got: Lyrics
+  try {
+    got = server ? await server.lyrics(song.artist, song.title, song.album, song.duration, song.trackId) : await localLyrics(song)
+  } catch (err) {
+    const mia = await guardada(song, from.letras)
+    if (mia) return aLyrics(mia, offsets()[mia.clave] || 0)
+    throw err
+  }
+  if (server) return juntar(song, got, server, from.letras || null)
+  if (got.synced) return got
+  const mia = await guardada(song, from.letras)
+  return mia ? aLyrics(mia, offsets()[mia.clave] || 0) : got
 }

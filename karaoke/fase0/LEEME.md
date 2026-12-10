@@ -72,3 +72,24 @@ corregir solo (fase 5).
 
 **El paquete karaoke** saldría con onnxruntime-directml (73 MB), numpy (55 MB), Voc_FT (64 MB), SwiftF0 (135 KB) y el
 ffmpeg del motor: unos 190 MB sin comprimir. Sin scipy (el remuestreo, con ffmpeg).
+
+## Letras generadas (10 de diciembre de 2026)
+
+Whisper sobre la voz separada (`voz16k.wav` de `voc_ft-dml`), con faster-whisper (CTranslate2) en la CPU en int8, en el
+mismo portátil. Error = palabras distintas de la letra de LRCLIB (8 de las 10 la tienen).
+
+| | small | large-v3-turbo |
+|---|---|---|
+| Tiempo | 0,02–0,3× (Bling-Bang-Bang-Born, 1,1×) | 0,07–0,64× (Bling-Bang-Bang-Born, 1,2×) |
+| Español (Alucinante, Las Pastillas) | 11 %, 3 % | **2 %, 3 %** |
+| Alemán (Keine Lust) | 26 % | 22 % |
+| Inglés (Burn, Snakes, Immortals) | 41 %, 75 %, 82 % | 32 %, 68 %, 82 % |
+
+- Lo que escribe está bien en todos los idiomas (el japonés, en kanji y kana; el rap en castellano, sin una falta).
+  El error del inglés viene de los **trozos que se salta** el filtro de voz (VAD), no de palabras mal entendidas.
+- Probado también sin el filtro y cortando donde la melodía dice que se canta (`clip_timestamps`): no se salta
+  estribillos, pero tarda 2–3 veces más, se inventa frases en lo instrumental («Thank you», «I'm» ×5) y tomó Keine
+  Lust por inglés. Se queda el filtro; lo que falle se corrige a mano en la app.
+- Las «frases» de Whisper llegan a 10 s en el rap: el paquete las corta en líneas por la puntuación, la mayúscula de
+  cada verso y las pausas (`letra.py`).
+- Elegido `large-v3-turbo` (1,6 GB en float16, calculado en int8; se baja aparte la primera vez).

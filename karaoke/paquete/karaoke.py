@@ -3,6 +3,7 @@ The karaoke pack of El Reproductor's desktop app: a song in, what the karaoke ne
 (build.ps1) with its model; the app downloads it apart (releases `karaoke-v*`) and calls it once per song:
 
     karaoke.exe procesar <song> <folder> [--dispositivo auto|dml|cpu]
+    karaoke.exe letra <folder> --modelo <whisper folder> [--idioma es|en|…]
     karaoke.exe info          what it carries and whether this PC's GPU takes DirectML (JSON)
 
 `procesar` leaves in <folder>:
@@ -11,8 +12,11 @@ The karaoke pack of El Reproductor's desktop app: a song in, what the karaoke ne
 - melodia.json: the voice's pitch every 10 ms (`f0`, Hz; 0 where nobody sings);
 - meta.json: the pack's version, the model, where it ran, how long the song is and how long each step took.
 
+`letra` writes the lyrics of a song already processed (its voz.opus) into <folder>/letra.json, with Whisper
+(letra.py; the model is downloaded apart by the app): {"idioma", "modelo", "lineas": [{"t", "e", "text", "palabras"}]}.
+
 It tells how it goes on stdout, one JSON per line: {"fase": "leyendo"|"separando"|"melodia"|"guardando", "progreso":
-0–1} and at the end {"fase": "lista", ...meta} or {"error": "..."} (exit code 1). It ends with the app (the app's
+0–1} ("transcribiendo" for `letra`) and at the end {"fase": "lista", ...meta} or {"error": "..."} (exit code 1). It ends with the app (the app's
 process, KARAOKE_PARENT_PID).
 """
 from __future__ import annotations
@@ -24,7 +28,7 @@ import threading
 import time
 from pathlib import Path
 
-VERSION = '0.1.0'
+VERSION = '0.2.0'
 
 
 def _aqui() -> Path:
@@ -128,6 +132,31 @@ def procesar(entrada: Path, carpeta: Path, dispositivo: str):
     _decir(fase='lista', progreso=1, **meta)
 
 
+def letra(carpeta: Path, modelo: Path, idioma: str | None):
+    import audio
+    import letra as whisper
+    t0 = time.perf_counter()
+    voz = carpeta / 'voz.opus'
+    if not voz.is_file():
+        raise FileNotFoundError('la canción no está separada (falta voz.opus)')
+    if not (modelo / 'model.bin').is_file():
+        raise FileNotFoundError('falta el modelo de Whisper')
+    _decir(fase='transcribiendo', progreso=0)
+    ultimo = [0.0]
+
+    def progreso(p):
+        if p - ultimo[0] >= 0.02 or p >= 1:
+            ultimo[0] = p
+            _decir(fase='transcribiendo', progreso=round(p, 3))
+    hecha = whisper.transcribir(audio.leer(voz, 16000, 1)[0], modelo, idioma, progreso)
+    datos = {'paquete': VERSION, 'modelo': whisper.MODELO.split('/')[-1], **hecha,
+             'tiempo': round(time.perf_counter() - t0, 1), 'hecho': time.strftime('%Y-%m-%dT%H:%M:%S')}
+    tmp = carpeta / 'letra.part'
+    tmp.write_text(json.dumps(datos, ensure_ascii=False), encoding='utf-8')
+    tmp.replace(carpeta / 'letra.json')
+    _decir(fase='lista', progreso=1, idioma=datos['idioma'], lineas=len(datos['lineas']), tiempo=datos['tiempo'])
+
+
 def info():
     import onnxruntime as ort
     datos = {'paquete': VERSION, 'proveedores': ort.get_available_providers()}
@@ -150,6 +179,14 @@ def main():
             disp = args[args.index('--dispositivo') + 1]
         try:
             procesar(Path(args[1]), Path(args[2]), disp)
+        except Exception as e:  # noqa: BLE001 — whatever it is, the app shows it
+            _decir(error=f'{type(e).__name__}: {e}')
+            sys.exit(1)
+        return
+    if args[:1] == ['letra'] and len(args) >= 2 and '--modelo' in args:
+        idioma = args[args.index('--idioma') + 1] if '--idioma' in args else None
+        try:
+            letra(Path(args[1]), Path(args[args.index('--modelo') + 1]), idioma)
         except Exception as e:  # noqa: BLE001 — whatever it is, the app shows it
             _decir(error=f'{type(e).__name__}: {e}')
             sys.exit(1)
