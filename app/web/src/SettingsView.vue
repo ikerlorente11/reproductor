@@ -87,6 +87,12 @@
     <template #about>
       <section class="ra-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="ra-news-h">Novedades de la 0.7.2</h3>
+        <ul class="ra-news">
+          <li>«Añadir a lista» junto al corazón en el reproductor, en cada canción de una lista (para meterla en otra o quitarla) y en la cola.</li>
+          <li>Se ve qué lista está sonando: marcada en Biblioteca y, en el reproductor, «De la lista» con un enlace a ella.</li>
+          <li>Las búsquedas ya no repiten la misma canción (remasterizada, con «feat.», en la nube y en el móvil).</li>
+        </ul>
         <h3 class="ra-news-h">Novedades de la 0.7.1</h3>
         <ul class="ra-news">
           <li>«Me gusta» es el mismo en todos tus dispositivos (con tu servidor): lo que marcas en el ordenador sale en el móvil, y al revés.</li>
