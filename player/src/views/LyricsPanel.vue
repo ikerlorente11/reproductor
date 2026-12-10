@@ -125,6 +125,9 @@ const server = withServer && !pocket
 /** this lyrics' shift is kept on this device (they did not come from the server) */
 const localOnly = computed(() => !!lyrics.value && (!server || lyrics.value.source === 'archivo .lrc'))
 const lyrics = ref<Lyrics | null>(null)
+/** correcting generated lyrics by hand, and what is being asked before (declared here: load() resets them) */
+const editing = ref(false)
+const confirming = ref<null | 'regenerate' | 'drop'>(null)
 const loading = ref(false)
 const error = ref('')
 const box = ref<HTMLElement>()
@@ -242,8 +245,6 @@ watch(() => (song.value && generador ? generador.state.hechas[nameKey(song.value
 
 // ---- correcting generated lyrics by hand: the text of each line; the times stay ----
 const canEdit = computed(() => lyrics.value?.source === GENERADA && !!lyrics.value.synced && (!!almacen || server))
-const editing = ref(false)
-const confirming = ref<null | 'regenerate' | 'drop'>(null)
 const editBox = ref<HTMLElement>()
 type DraftLine = LineaGenerada & { id: number }
 const editLines = ref<DraftLine[]>([])

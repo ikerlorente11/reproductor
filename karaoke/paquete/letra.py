@@ -12,8 +12,8 @@ import os
 import re
 from pathlib import Path
 
-# the model, as the app downloads it (Hugging Face, pinned): CTranslate2 float16, computed in int8
-MODELO = 'mobiuslabsgmbh/faster-whisper-large-v3-turbo'
+# the model, as the app downloads it (Hugging Face, pinned; the repo was mobiuslabsgmbh's): CTranslate2 float16, computed in int8
+MODELO = 'dropbox-dash/faster-whisper-large-v3-turbo'
 REVISION = '0a363e9161cbc7ed1431c9597a8ceaf0c4f78fcf'
 FICHEROS = ['config.json', 'model.bin', 'preprocessor_config.json', 'tokenizer.json', 'vocabulary.json']
 

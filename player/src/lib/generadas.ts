@@ -255,8 +255,14 @@ export function partir(l: LineaGenerada, donde: number): [LineaGenerada, LineaGe
           { t: r(corte), e: l.e, text: b, ...(pb?.length ? { palabras: pb } : {}) }]
 }
 
-/** Two lines made one (the first's start, the second's end, their words one after the other). */
+/** Two lines made one (the first's start, the second's end, their words one after the other). The second's capital
+ *  was the line's (the pack starts every line with one): lower when the first does not end a sentence. */
 export function unir(a: LineaGenerada, b: LineaGenerada): LineaGenerada {
   const palabras = a.palabras && b.palabras ? [...a.palabras, ...b.palabras] : undefined
-  return { t: a.t, e: Math.max(a.e, b.e), text: `${a.text} ${b.text}`.trim(), ...(palabras ? { palabras } : {}) }
+  let segunda = b.text.trim()
+  const primera = segunda.split(/\s/)[0]
+  if (!/[.!?…:]$/.test(a.text.trim()) && primera.length > 1 && primera !== primera.toLocaleUpperCase()) {
+    segunda = segunda[0].toLocaleLowerCase() + segunda.slice(1)
+  }
+  return { t: a.t, e: Math.max(a.e, b.e), text: `${a.text.trim()} ${segunda}`.trim(), ...(palabras ? { palabras } : {}) }
 }

@@ -1352,7 +1352,7 @@ a.rp-info-artist:hover { background: var(--rp-surface-2); }
 .rp-lyrics-gen > p { margin: 0; }
 .rp-lyrics-gen .rp-dl-bar { width: 100%; max-width: 320px; }
 .rp-lyrics-gen select.rp-input { padding: 5px 10px; font-size: 13px; }
-.rp-lyrics-editing { padding: 12px 4px; text-align: left; -webkit-mask-image: none; mask-image: none; scrollbar-width: thin; }
+.rp-lyrics .rp-lyrics-body.rp-lyrics-editing { padding: 12px 4px; text-align: left; -webkit-mask: none; mask: none; scrollbar-width: thin; }
 .rp-lyrics-edit { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .rp-lyrics-edit li { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-radius: 8px; }
 .rp-lyrics-edit li.on { background: color-mix(in srgb, var(--rp-accent) 14%, transparent); }

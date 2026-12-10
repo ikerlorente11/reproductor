@@ -29,6 +29,10 @@ assert.equal(partir(g.lines[0], 0), null)
 // two lines made one
 const u = unir(a, b)
 assert.deepEqual([u.text, u.t, u.e, u.palabras!.length], ['Hola que tal', 1, 3, 3])
+// the second's capital was the line's: lower in the middle of a sentence, kept after a full stop or for «I»
+assert.equal(unir({ t: 0, e: 1, text: 'todo lo que había' }, { t: 1, e: 2, text: 'En realidad' }).text, 'todo lo que había en realidad')
+assert.equal(unir({ t: 0, e: 1, text: 'Se acabó.' }, { t: 1, e: 2, text: 'Luego' }).text, 'Se acabó. Luego')
+assert.equal(unir({ t: 0, e: 1, text: 'and then' }, { t: 1, e: 2, text: "I can't" }).text, "and then I can't")
 
 // corrected by hand: empty lines go, the times stay, newer than before, not on the server yet
 const c2 = corregida({ ...g, subida: true }, [{ ...g.lines[1], text: '  Adiós   amor ' }, { t: 1, e: 3, text: 'Hola qué tal' }, { t: 4, e: 4.5, text: '  ' }])
