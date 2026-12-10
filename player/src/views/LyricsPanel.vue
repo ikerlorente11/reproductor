@@ -206,21 +206,20 @@ const language = ref('')
 const genState = computed(() => generador?.state.estado || null)
 const job = computed(() => (song.value && generador ? generador.state.trabajos[song.value.key] : undefined))
 const genActive = computed(() => !!job.value && job.value.estado !== 'lista' && job.value.estado !== 'error')
+/** How far the step on screen is (each step fills the bar on its own, as its text says): separating the voice (fetching
+ *  and reading the song count in it, as the karaoke measures it), downloading the model, writing the lyrics. */
 const jobProgress = computed(() => {
   const t = job.value
   if (!t) return 0
-  // separating is the first half (as the karaoke measures it), writing the second; the model's download apart
-  if (t.estado === 'modelo') return t.progreso
-  if (t.estado === 'transcribiendo') return 0.5 + t.progreso / 2
-  return avance(t) / 2
+  if (t.estado === 'modelo' || t.estado === 'transcribiendo') return t.progreso
+  return avance(t)
 })
 const jobText = computed(() => {
   const t = job.value
-  const pct = t ? ` ${Math.round(100 * t.progreso)} %` : ''
+  const pct = ` ${Math.round(100 * jobProgress.value)} %`
   switch (t?.estado) {
     case 'pendiente': return 'Esperando a que acabe la canción que se prepara…'
-    case 'obteniendo': return 'Trayendo la canción…'
-    case 'leyendo': case 'separando': case 'melodia': case 'guardando': return `Separando la voz…${t.estado === 'separando' ? pct : ''}`
+    case 'obteniendo': case 'leyendo': case 'separando': case 'melodia': case 'guardando': return `Separando la voz…${pct}`
     case 'modelo': return `Descargando el modelo de las letras (solo la primera vez)…${pct}`
     case 'transcribiendo': return `Escribiendo la letra…${pct}`
     default: return 'Preparando…'
