@@ -1,6 +1,6 @@
 // node --experimental-strip-types test/generadas.test.ts
 import assert from 'node:assert/strict'
-import { aLyrics, corregida, deMotor, juntar, nameKey, partir, unir, type AlmacenLetras, type LetraGuardada } from '../src/lib/generadas.ts'
+import { aLyrics, corregida, deMotor, juntar, mezclar, nameKey, partir, unir, type AlmacenLetras, type LetraGuardada } from '../src/lib/generadas.ts'
 import type { Api, Lyrics } from '../src/lib/api.ts'
 import type { Song } from '../src/lib/library.ts'
 
@@ -38,6 +38,33 @@ assert.equal(unir({ t: 0, e: 1, text: 'and then' }, { t: 1, e: 2, text: "I can't
 const c2 = corregida({ ...g, subida: true }, [{ ...g.lines[1], text: '  Adiós   amor ' }, { t: 1, e: 3, text: 'Hola qué tal' }, { t: 4, e: 4.5, text: '  ' }])
 assert.deepEqual(c2.lines.map((l) => [l.t, l.text]), [[1, 'Hola qué tal'], [5, 'Adiós amor']])
 assert.ok(c2.edited && !c2.subida && c2.updated > g.updated)
+
+// ---- written again over lyrics corrected by hand: what was corrected or taken away stays so ----
+const nueva = deMotor(song, { idioma: 'es', modelo: 'm', lineas: [
+  { t: 1, e: 3, text: 'Hola que tal' },          // where a corrected line is: the corrected one stays
+  { t: 5, e: 7, text: 'Adiós de nuevo' },        // where one was taken away: does not come back
+  { t: 10, e: 12, text: 'Algo nuevo' },          // where there was nothing: comes in
+  { t: 14, e: 16, text: 'Otra vez sin tocar' }   // not corrected: the new one
+] })
+const corregidaAntes = corregida(g, [{ t: 1, e: 3, text: 'Hola, ¿qué tal?', fija: true }, { t: 14, e: 16, text: 'Vieja' }], [{ t: 5, e: 7 }])
+assert.deepEqual(corregidaAntes.quitadas, [{ t: 5, e: 7 }])
+const mezcla = mezclar(corregidaAntes, nueva)
+assert.deepEqual(mezcla.lines.map((l) => l.text), ['Hola, ¿qué tal?', 'Algo nuevo', 'Otra vez sin tocar'])
+assert.ok(mezcla.edited && mezcla.lines[0].fija)
+assert.deepEqual(mezcla.quitadas, [{ t: 5, e: 7 }])
+// two new lines inside one joined by hand: both go; without corrections, the new lyrics as they are
+const unida = corregida(g, [{ t: 1, e: 7, text: 'Todo junto', fija: true }])
+assert.deepEqual(mezclar(unida, nueva).lines.map((l) => l.text), ['Todo junto', 'Algo nuevo', 'Otra vez sin tocar'])
+assert.equal(mezclar(g, nueva), nueva)
+assert.equal(mezclar(null, nueva), nueva)
+// corrected before lines were marked: the lines without word times are the corrected ones
+const vieja = { ...deMotor(song, { idioma: 'es', modelo: 'm', lineas: [
+  { t: 1, e: 3, text: 'Hola que tal', palabras: [{ t: 1, e: 3, w: 'Hola que tal' }] },
+  { t: 14, e: 16, text: 'Corregida a mano' }] }), edited: true }
+assert.deepEqual(mezclar(vieja, nueva).lines.map((l) => l.text), ['Hola que tal', 'Adiós de nuevo', 'Algo nuevo', 'Corregida a mano'])
+assert.equal(mezclar({ ...vieja, edited: false }, nueva), nueva)
+// a line emptied in the editor counts as taken away
+assert.deepEqual(corregida(g, [{ t: 20, e: 22, text: '  ', fija: true }]).quitadas, [{ t: 20, e: 22 }])
 
 // ---- the server's answer and this PC's copy put together ----
 function almacen(inicial: LetraGuardada[] = []) {

@@ -15,7 +15,9 @@ import type { Trabajo } from '../karaoke/procesado.ts'
 export const GENERADA = 'Generada'
 
 export interface Palabra { t: number; e: number; w: string }
-export interface LineaGenerada { t: number; e: number; text: string; palabras?: Palabra[] }
+/** `fija`: corrected by hand (writing the lyrics again keeps it) */
+export interface LineaGenerada { t: number; e: number; text: string; palabras?: Palabra[]; fija?: boolean }
+export interface Tramo { t: number; e: number }
 
 /** Lyrics written here, as they are kept in the PC. */
 export interface LetraGuardada {
@@ -29,6 +31,8 @@ export interface LetraGuardada {
   model: string
   /** corrected by hand */
   edited: boolean
+  /** lines taken away by hand: writing the lyrics again does not bring them back */
+  quitadas?: Tramo[]
   /** when this version was made (seconds): the newest wins */
   updated: number
   /** the server has this version */
@@ -84,20 +88,22 @@ export function deMotor(song: Song, l: LetraMotor): LetraGuardada {
 /** As the lyrics panel shows lyrics (`offset`: the shift kept on this device, if any). */
 export function aLyrics(g: LetraGuardada, offset = 0): Lyrics {
   return { found: true, source: GENERADA, instrumental: false, synced: g.lines, plain: null, key: g.clave, offset,
-           generated: { language: g.language, model: g.model, edited: g.edited, updated: g.updated } }
+           generated: { language: g.language, model: g.model, edited: g.edited, updated: g.updated, removed: g.quitadas || [] } }
 }
 
 /** The lyrics the server answered as «Generada», as they are kept here. */
 export function deServidor(song: Song, l: Lyrics): LetraGuardada | null {
   if (l.source !== GENERADA || !l.synced || !l.generated) return null
   return { clave: nameKey(song.artist, song.title), artist: song.artist, title: song.title,
-           lines: l.synced.map((x) => ({ t: x.t, e: x.e ?? x.t, text: x.text, ...(x.palabras ? { palabras: x.palabras } : {}) })),
+           lines: l.synced.map((x) => ({ t: x.t, e: x.e ?? x.t, text: x.text, ...(x.palabras ? { palabras: x.palabras } : {}), ...(x.fija ? { fija: true } : {}) })),
+           quitadas: l.generated.removed || [],
            language: l.generated.language, model: l.generated.model, edited: l.generated.edited, updated: l.generated.updated, subida: true }
 }
 
 /** This version, to the server (and marked as there). The server keeps the newest. */
 export async function subir(api: Api, almacen: AlmacenLetras | null, g: LetraGuardada): Promise<LetraGuardada> {
-  await api.saveGeneratedLyrics({ artist: g.artist, title: g.title, lines: g.lines, language: g.language, model: g.model, edited: g.edited, updated: g.updated })
+  await api.saveGeneratedLyrics({ artist: g.artist, title: g.title, lines: g.lines, removed: g.quitadas || [], language: g.language, model: g.model,
+                                  edited: g.edited, updated: g.updated })
   const hecha = { ...g, subida: true }
   if (almacen) await almacen.guardar(g.clave, hecha).catch(() => {})
   return hecha
@@ -211,7 +217,9 @@ export class GeneradorLetras {
       this.o.notify(`En «${song.title}» no se oye a nadie cantar: no hay letra que escribir.`, true)
       return
     }
-    let g = deMotor(song, hecha)
+    // written again over lyrics corrected by hand: what was corrected and taken away stays so
+    const antes = await this.almacen.leer(nameKey(song.artist, song.title)).catch(() => null)
+    let g = mezclar(antes, deMotor(song, hecha))
     await this.almacen.guardar(g.clave, g)
     const api = this.o.api()
     if (api) g = await subir(api, this.almacen, g).catch(() => g)
@@ -222,16 +230,40 @@ export class GeneradorLetras {
 }
 
 /**
- * Lyrics corrected by hand: each line's text as it was typed (an empty one goes). The editor drops a line's word times
- * when its text changes (the karaoke then spreads it by syllables); the others keep theirs.
+ * Lyrics corrected by hand: each line's text as it was typed (an empty one goes, as if taken away). The editor marks
+ * the lines it changed as `fija` and drops their word times (the karaoke then spreads them by syllables); `quitadas`:
+ * the lines taken away now.
  */
-export function corregida(antes: LetraGuardada, lineas: LineaGenerada[]): LetraGuardada {
+export function corregida(antes: LetraGuardada, lineas: LineaGenerada[], quitadas: Tramo[] = []): LetraGuardada {
+  const vacias = lineas.filter((l) => !l.text.trim() && l.fija).map((l) => ({ t: l.t, e: l.e }))
   const lines = lineas
     .map((l) => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim() }))
     .filter((l) => l.text)
-    .map((l) => ({ t: l.t, e: l.e, text: l.text, ...(l.palabras?.length ? { palabras: l.palabras } : {}) }))
+    .map((l) => ({ t: l.t, e: l.e, text: l.text, ...(l.palabras?.length ? { palabras: l.palabras } : {}), ...(l.fija ? { fija: true } : {}) }))
     .sort((a, b) => a.t - b.t)
-  return { ...antes, lines, edited: true, updated: Math.max(now(), antes.updated + 0.01), subida: false }
+  return { ...antes, lines, quitadas: [...(antes.quitadas || []), ...quitadas, ...vacias], edited: true,
+           updated: Math.max(now(), antes.updated + 0.01), subida: false }
+}
+
+/** At least half of `l` falls inside `t` (a line written again where one was corrected or taken away). */
+function tapada(l: Tramo, t: Tramo): boolean {
+  const largo = Math.max(0.05, l.e - l.t)
+  return Math.min(l.e, t.e) - Math.max(l.t, t.t) >= largo / 2 || (l.t >= t.t && l.t < t.e && l.e <= t.e)
+}
+
+/**
+ * Lyrics written again over ones corrected by hand: the new ones, except where a line was corrected (it stays as it was)
+ * or taken away (it does not come back). Without corrections, the new ones as they are.
+ */
+export function mezclar(antes: LetraGuardada | null, nueva: LetraGuardada): LetraGuardada {
+  const marcadas = !!antes?.lines.some((l) => l.fija) || !!antes?.quitadas?.length
+  // corrected before lines were marked: the karaoke gives every line its word times and the editor drops them from a
+  // line whose text it changes, so the lines without them are the ones corrected
+  const fijas = antes ? antes.lines.filter((l) => l.fija || (antes.edited && !marcadas && !l.palabras?.length)).map((l) => ({ ...l, fija: true })) : []
+  const quitadas = antes?.quitadas || []
+  if (!fijas.length && !quitadas.length) return nueva
+  const nuevas = nueva.lines.filter((l) => !fijas.some((f) => tapada(l, f)) && !quitadas.some((q) => tapada(l, q)))
+  return { ...nueva, lines: [...fijas, ...nuevas].sort((a, b) => a.t - b.t), quitadas, edited: true }
 }
 
 /** A line cut in two where the caret is: with its words' times the second half starts at its first word, else at the

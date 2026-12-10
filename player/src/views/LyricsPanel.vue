@@ -21,7 +21,7 @@
           <input class="rp-input" :value="l.text" :aria-label="`Línea ${i + 1}`" spellcheck="true"
                  @input="changeLine(i, ($event.target as HTMLInputElement).value)" @keydown.enter.prevent="splitLine(i, $event)" />
           <button class="rp-btn rp-small" title="Juntar con la línea siguiente" :disabled="i === editLines.length - 1" @click="joinLine(i)">Unir ↓</button>
-          <button class="rp-mini" title="Quitar esta línea" aria-label="Quitar esta línea" @click="editLines.splice(i, 1)"><i class="rp-i rp-i-close" aria-hidden="true"></i></button>
+          <button class="rp-mini" title="Quitar esta línea" aria-label="Quitar esta línea" @click="removeLine(i)"><i class="rp-i rp-i-close" aria-hidden="true"></i></button>
         </li>
       </ol>
     </div>
@@ -81,7 +81,7 @@
     </section>
     <section v-else-if="editing" class="rp-lyrics-adjust" aria-label="Corregir la letra">
       <template v-if="confirming">
-        <p class="rp-small">{{ confirming === 'regenerate' ? (lyrics?.generated?.edited ? 'Se escribirá de nuevo y se perderán tus correcciones.' : 'Se escribirá de nuevo.') : 'Se quitará la letra generada' + (server ? ' para todos.' : '.') }}</p>
+        <p class="rp-small">{{ confirming === 'regenerate' ? (lyrics?.generated?.edited ? 'Se escribirá de nuevo lo demás: lo que corregiste o quitaste se queda como está.' : 'Se escribirá de nuevo.') : 'Se quitará la letra generada' + (server ? ' para todos.' : '.') }}</p>
         <div class="rp-lyrics-steps">
           <button class="rp-btn rp-small" @click="confirming = null">No</button>
           <button class="rp-btn rp-small rp-primary" @click="confirming === 'regenerate' ? regenerate() : dropGenerated()">Sí</button>
@@ -252,8 +252,10 @@ const editWhere = computed(() => (almacen ? (server ? 'Se guarda en este equipo 
 function startEdit() {
   const l = lyrics.value
   if (!l?.synced) return
-  editLines.value = l.synced.map((x) => ({ t: x.t, e: x.e ?? x.t, text: x.text, ...(x.palabras ? { palabras: x.palabras } : {}), id: ++ids }))
+  editLines.value = l.synced.map((x) => ({ t: x.t, e: x.e ?? x.t, text: x.text, ...(x.palabras ? { palabras: x.palabras } : {}),
+                                          ...(x.fija ? { fija: true } : {}), id: ++ids }))
   confirming.value = null
+  removedLines.value = []
   editing.value = true
   // straight to the line being sung, in the middle (it does not follow the song afterwards: the list keeps still while typing)
   nextTick(() => {
@@ -262,21 +264,28 @@ function startEdit() {
     if (box && el) box.scrollTop = el.offsetTop - box.clientHeight / 2 + el.offsetHeight / 2
   })
 }
+/** lines taken away while editing (writing the lyrics again does not bring them back) */
+const removedLines = ref<{ t: number; e: number }[]>([])
 function changeLine(i: number, text: string) {
   const l = editLines.value[i]
   l.text = text
-  delete l.palabras   // its words changed: their times no longer fit
+  l.fija = true        // corrected: writing the lyrics again keeps it
+  delete l.palabras    // its words changed: their times no longer fit
+}
+function removeLine(i: number) {
+  const [l] = editLines.value.splice(i, 1)
+  if (l) removedLines.value.push({ t: l.t, e: l.e })
 }
 function splitLine(i: number, ev: KeyboardEvent) {
   const input = ev.target as HTMLInputElement
   const halves = partir(editLines.value[i], input.selectionStart ?? input.value.length)
   if (!halves) return
-  editLines.value.splice(i, 1, { ...halves[0], id: ++ids }, { ...halves[1], id: ++ids })
+  editLines.value.splice(i, 1, { ...halves[0], fija: true, id: ++ids }, { ...halves[1], fija: true, id: ++ids })
   nextTick(() => (editBox.value?.querySelectorAll('.rp-lyrics-edit input')[i + 1] as HTMLInputElement | undefined)?.focus())
 }
 function joinLine(i: number) {
   const [a, b] = [editLines.value[i], editLines.value[i + 1]]
-  if (b) editLines.value.splice(i, 2, { ...unir(a, b), id: ++ids })
+  if (b) editLines.value.splice(i, 2, { ...unir(a, b), fija: true, id: ++ids })
 }
 const editCurrent = computed(() => {
   const t = player.time + 0.25 - offset.value
@@ -298,7 +307,7 @@ async function saveEdit() {
   if (!s || !antes) return
   saving.value = true
   try {
-    let g = corregida(antes, editLines.value.map(({ id: _, ...x }) => x))
+    let g = corregida(antes, editLines.value.map(({ id: _, ...x }) => x), removedLines.value)
     if (!g.lines.length) { confirming.value = 'drop'; return }
     if (almacen) await almacen.guardar(g.clave, g)
     let uploaded = false
