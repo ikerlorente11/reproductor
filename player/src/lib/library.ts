@@ -210,7 +210,29 @@ export function playlistSongs(songs: PlaylistSong[], stream = true): Song[] {
   })
 }
 
-const AUDIO_EXT = new Set(['mp3', 'm4a', 'aac', 'opus', 'ogg', 'oga', 'flac', 'wav', 'webm', 'wma', 'aiff', 'aif'])
+/** A song's title and main artist, as one compares them: no accents, case or brackets («(Remastered 2011)»), and
+ *  the artist without who goes with them («feat.», «&», a comma). */
+export function songIdentity(s: Pick<Song, 'title' | 'artist'>): string {
+  const plain = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  const title = plain(s.title).replace(/[([][^)\]]*[)\]]/g, ' ').replace(/\s+-\s+.*remaster.*$/, '').replace(/\s+(?:-\s+)?(?:feat|ft)\.?\s.*$/, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  const artist = plain(s.artist).split(/\s*(?:,|&|;|\/|•|·|\+|\sfeat\.?\s|\sft\.?\s|\sx\s|\sy\s)\s*/)[0].replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+  return `${artist}|${title}`
+}
+
+/** The same song once (on an album and on its single or a compilation, in the cloud and on this device): by its
+ *  title and artist, when the lengths agree (a live or another take, longer or shorter, stays). The first one stays. */
+export function oncePerSong<T extends Pick<Song, 'title' | 'artist' | 'duration'>>(songs: T[]): T[] {
+  const kept = new Map<string, number[]>()
+  return songs.filter((s) => {
+    const id = songIdentity(s)
+    const lengths = kept.get(id)
+    if (lengths?.some((d) => !d || !s.duration || Math.abs(d - s.duration) <= 5)) return false
+    kept.set(id, [...(lengths || []), s.duration || 0])
+    return true
+  })
+}
+
+const AUDIO_EXT =new Set(['mp3', 'm4a', 'aac', 'opus', 'ogg', 'oga', 'flac', 'wav', 'webm', 'wma', 'aiff', 'aif'])
 export const isAudioName = (name: string) => AUDIO_EXT.has((name.split('.').pop() || '').toLowerCase())
 
 /** "03 - Título.opus" → "Título"; "Artista - Título.mp3" → "Título". */

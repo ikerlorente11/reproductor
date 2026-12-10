@@ -91,3 +91,18 @@ assert.deepEqual(lib.map((a) => [a.name, a.followed, a.note]), [
 assert.equal(lib[2].picture, 'c.jpg')
 
 console.log('library: ok')
+
+// The same song once in a search: on its album and its single, in the cloud and on this device; a live take stays.
+{
+  const { oncePerSong, songIdentity } = await import('../src/lib/library.ts')
+  const s = (key: string, title: string, artist: string, duration: number) => ({ key, path: key, title, artist, album: '', cover: null, duration }) as Song
+  const found = oncePerSong([
+    s('a', 'El Nano', 'Melendi', 241), s('b', 'El nano (Remastered 2011)', 'Melendí', 243), s('c', 'El Nano', 'Melendi feat. Alguien', 240),
+    s('d', 'El Nano', 'Melendi', 320), s('e', 'El Nano - Remastered', 'Melendi', 0), s('f', 'Otra', 'Melendi', 241)
+  ])
+  assert.deepEqual(found.map((x) => x.key), ['a', 'd', 'f'])
+  assert.equal(songIdentity({ title: 'Bohemian Rhapsody (Remastered 2011)', artist: 'Queen' }), songIdentity({ title: 'Bohemian Rhapsody', artist: 'QUEEN' }))
+  // «- feat. X» and the artists joined by «•» or «/»: the same song
+  assert.equal(songIdentity({ title: 'Nunca Será Siempre - feat. Rayden', artist: 'Bely Basarte • Rayden' }), songIdentity({ title: 'Nunca Será Siempre', artist: 'Bely Basarte' }))
+  assert.equal(songIdentity({ title: 'Nunca Será Siempre feat. Rayden', artist: 'Bely Basarte/Rayden' }), songIdentity({ title: 'Nunca será siempre', artist: 'Bely Basarte' }))
+}

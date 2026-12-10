@@ -37,8 +37,8 @@
           <a href="#" @click.prevent="go({ v: 'search' })">Buscar</a> o desde sus páginas. Suena al momento, aunque no lo tengas descargado.</p>
       </div>
 
-      <!-- what the list follows (albums and artists: what they bring changes); a song added on its own is one more song,
-           among the others below (it is taken out from its row) -->
+      <!-- what the list follows (albums and artists: what they bring changes); a song added on its own, or a single of one
+           song, is one more song, among the others below (it is taken out from its row) -->
       <section v-if="followed.length" class="rp-section">
         <h2 class="rp-h2">Discos y artistas <small class="rp-muted">{{ followed.length }}</small></h2>
         <p class="rp-muted rp-small">Sus canciones están abajo, en Canciones. Lo que saque un artista puede entrar solo.</p>
@@ -96,8 +96,12 @@
             <span class="rp-tinfo"><span class="rp-ellipsis" @click="phone && play(songs, r.song)">{{ r.song.title }}</span>
               <small class="rp-muted rp-ellipsis"><PlaceMark :place="of(r.song)" />{{ r.song.artist }}<template v-if="r.song.album"> · {{ r.song.album }}</template></small></span>
             <span class="rp-tright">
-              <span class="rp-muted rp-small rp-tdur">{{ fmtTime(r.song.duration) }}</span>
+              <button :class="['rp-mini', 'rp-like', { 'rp-hover': !isLiked(r.song), on: isLiked(r.song) }]" :title="isLiked(r.song) ? 'Quitar de Me gusta' : 'Me gusta'"
+                      :aria-pressed="isLiked(r.song)" @click="toggleLike(r.song)"><i :class="['rp-i', isLiked(r.song) ? 'rp-i-heart-fill' : 'rp-i-heart']" aria-hidden="true"></i></button>
+              <!-- to another list, or out of this one too (its tick) -->
+              <SongToList :song="r.song" class="rp-hover" @changed="load" />
               <button class="rp-mini rp-hover" title="Quitar esta canción de la lista" @click="dropSong(r.item)"><i class="rp-i rp-i-close" aria-hidden="true"></i></button>
+              <span class="rp-muted rp-small rp-tdur">{{ fmtTime(r.song.duration) }}</span>
               <button v-if="phone" class="rp-mini rp-tmore" aria-label="Más opciones" @click.stop="toggleRow"><i class="rp-i rp-i-more" aria-hidden="true"></i></button>
             </span>
           </li>
@@ -142,6 +146,8 @@ import { downloadState, fmtTime, isBusy, kindLabel, playlistSongs, fmtDate, type
 import { nowPlaying, play, player } from '../lib/player'
 import { useStore } from '../lib/store'
 import { useGrowing } from '../lib/growing'
+import { isLiked, toggleLike } from '../lib/mine'
+import SongToList from './SongToList.vue'
 
 const KIND = { song: 'Canción', release: 'Disco', artist: 'Artista', file: 'Archivo' }
 const props = defineProps<{ id: number }>()
@@ -255,8 +261,16 @@ async function remove() {
     go({ v: 'home' })
   } catch (err: any) { notify(err?.message || String(err), true) }
 }
-/** the albums and artists of the list (a song added on its own is listed only among the songs) */
-const followed = computed(() => (pl.value?.entries || []).filter((e) => e.kind === 'release' || e.kind === 'artist'))
+/** how many of the list's songs each entry brings */
+const brought = computed(() => {
+  const n = new Map<number, number>()
+  for (const s of pl.value?.songs || []) n.set(s.item_id, (n.get(s.item_id) || 0) + 1)
+  return n
+})
+/** A release that brings one song (a single, added from a search): one more song, not an album to keep up with. */
+const single = (e: PlaylistEntry) => e.kind === 'release' && brought.value.get(e.id) === 1
+/** the albums and artists of the list (a song added on its own, or a single, is listed only among the songs) */
+const followed = computed(() => (pl.value?.entries || []).filter((e) => (e.kind === 'release' && !single(e)) || e.kind === 'artist'))
 /** An album or artist changes places with the one next to it (the songs and files in between stay where they are). */
 function move(e: PlaylistEntry, other: PlaylistEntry | undefined) {
   if (!other) return
@@ -294,7 +308,7 @@ const include = (key: string) => act(() => api.include(props.id, key))
 function dropSong(s: PlaylistSong) {
   const entry = pl.value!.entries.find((e) => e.id === s.item_id)
   if (!entry) act(() => api.removeFromPlaylist(props.id, s.item_id), `Quitada: ${s.title}.`)
-  else if (entry.kind === 'song') removeEntry(entry)
+  else if (entry.kind === 'song' || single(entry)) removeEntry(entry)
   else act(() => api.exclude(props.id, s.key, `${s.title} · ${s.artist}`), `Quitada: ${s.title}.`)
 }
 function openEntry(e: PlaylistEntry) {

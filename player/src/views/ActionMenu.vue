@@ -1,11 +1,11 @@
 <template>
   <span v-if="shown.length" ref="root" class="rp-add rp-actmenu">
-    <button class="rp-act" :title="label" :aria-label="label" :aria-expanded="open" @click.stop="toggle">
+    <button :class="buttonClass" :title="label" :aria-label="label" :aria-expanded="open" @click.stop="toggle">
       <i class="rp-i rp-i-more-h" aria-hidden="true"></i>
     </button>
     <!-- a phone: the menu is a sheet from the bottom; touching outside it closes it -->
     <div v-if="open" class="rp-menu-backdrop" @click.stop="close()"></div>
-    <div v-if="open" class="rp-menu rp-actmenu-list" role="menu" :aria-label="label" @click.stop>
+    <div v-if="open" :class="['rp-menu', 'rp-actmenu-list', { 'rp-menu-up': up }]" role="menu" :aria-label="label" @click.stop>
       <template v-for="(item, i) in shown" :key="i">
         <hr v-if="item === 'sep'" class="rp-menu-sep" />
         <button v-else :class="['rp-menu-item', { 'rp-menu-danger': item.danger }]" :role="item.checked !== undefined ? 'menuitemcheckbox' : 'menuitem'"
@@ -41,7 +41,8 @@ export interface MenuAction {
  * the buttons used all the time (play, shuffle, keep on the device, add to a list). `sep` draws a line between groups;
  * those left empty by `if` are not drawn.
  */
-const props = withDefaults(defineProps<{ items: (MenuAction | 'sep')[]; label?: string }>(), { label: 'Más opciones' })
+const props = withDefaults(defineProps<{ items: (MenuAction | 'sep')[]; label?: string; buttonClass?: string; up?: boolean }>(),
+                           { label: 'Más opciones', buttonClass: 'rp-act', up: false })
 
 const shown = computed(() => {
   const list = props.items.filter((x) => x === 'sep' || x.if !== false)

@@ -1,6 +1,6 @@
 <template>
   <span ref="root" class="rp-pm">
-    <button :class="[buttonClass, { on: active }]" :title="title" aria-label="Temporizador y velocidad" :aria-expanded="open" @click.stop="open = !open">
+    <button v-show="!quiet || !!badge || open" :class="[buttonClass, { on: active }]" :title="title" aria-label="Temporizador y velocidad" :aria-expanded="open" @click.stop="open = !open">
       <i class="rp-i rp-i-sleep" aria-hidden="true"></i><span v-if="badge" class="rp-pm-badge">{{ badge }}</span>
     </button>
     <!-- a phone: the menu is a sheet from the bottom; touching outside it closes it -->
@@ -29,7 +29,7 @@ import { player, setRate, setSleep, sleepLeft } from '../lib/player'
  * stops in a while or at the end of the song (fading out), and plays faster or slower. The button says how long is left,
  * or the speed when it is not the usual one. `up`: the menu opens above the button (a bar at the bottom of the screen).
  */
-const props = withDefaults(defineProps<{ buttonClass?: string; up?: boolean }>(), { buttonClass: 'rp-pbtn', up: true })
+const props = withDefaults(defineProps<{ buttonClass?: string; up?: boolean; quiet?: boolean }>(), { buttonClass: 'rp-pbtn', up: true, quiet: false })
 void props
 
 const MINUTES = [15, 30, 45, 60, 90]
@@ -60,6 +60,9 @@ const title = computed(() => {
   parts.push(`velocidad ${rateText(player.rate)}`)
   return parts.join(' · ')
 })
+
+/** opened from elsewhere (the player's «⋯»: with `quiet` its button shows only while the timer or the speed is on) */
+defineExpose({ show: () => { open.value = true } })
 
 function sleep(when: number | 'song' | null) {
   setSleep(when)

@@ -989,7 +989,12 @@ let open: Open | null = null
 let openSavedAt = 0
 /** songs the radio added (they count as the radio's) */
 const fromRadio = new Set<string>()
-const online = () => typeof navigator === 'undefined' || navigator.onLine !== false
+/** The list what sounds comes from (played from its page or its ▶): not once the radio goes on after it. */
+export const playingFrom = computed<PlaySource | null>(() => {
+  const song = nowPlaying.value
+  return song && state.source?.kind === 'list' && !fromRadio.has(song.key) ? state.source : null
+})
+const online =() => typeof navigator === 'undefined' || navigator.onLine !== false
 const sleeping = () => !!(state.sleepAt || state.sleepSong)
 
 /** `song` sounded `step` more seconds, up to `t`. */

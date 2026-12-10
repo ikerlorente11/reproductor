@@ -42,6 +42,26 @@
 .rp-nav a:hover { background: var(--rp-surface-3); }
 .rp-nav a.on { color: var(--rp-accent-2); background: var(--rp-surface-3); }
 .rp-ni { width: 20px; text-align: center; font-size: 17px; }
+/* the sections in one row of icons, so the library under them keeps the height */
+.rp-navstrip { display: flex; justify-content: space-between; gap: 1px; }
+.rp-navstrip a { position: relative; flex: 1 1 0; min-width: 0; max-width: 52px; height: 38px; padding: 0; gap: 0; justify-content: center; color: var(--rp-muted); }
+.rp-navstrip a.on { color: var(--rp-accent-2); }
+.rp-navstrip a:hover { color: inherit; }
+.rp-navstrip .rp-i { width: 21px; height: 21px; }
+.rp-navcount { position: absolute; top: 2px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; box-sizing: border-box;
+  background: var(--rp-accent); color: var(--rp-on-accent); font-size: 10px; font-weight: 800; line-height: 16px; text-align: center; pointer-events: none; }
+.rp-navcount.rp-navcount-bad { background: #c62f42; color: #fff; }
+/* the list what sounds comes from, in the library */
+.rp-nowlist { color: var(--rp-accent-2); font-weight: 700; }
+.rp-nowlist-icon { margin-left: auto; color: var(--rp-accent-2); width: 16px; height: 16px; }
+.rp-nowlist-icon.paused { opacity: .5; }
+/* Ajustes (and the way out of the app, the web's) beside the app's name */
+.rp-side .rp-brand { min-width: 0; gap: 8px; padding: 6px 2px 4px 6px; font-size: 17px; }
+.rp-brandbtn { width: 32px; height: 32px; flex: none; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%;
+  color: var(--rp-muted) !important; text-decoration: none; }
+.rp-brandbtn:hover { background: var(--rp-surface-2); color: inherit !important; }
+.rp-brandbtn.on { color: var(--rp-accent-2) !important; background: var(--rp-surface-2); }
+.rp-brandbtn .rp-i { width: 19px; height: 19px; }
 .rp-lib { flex: 1; min-height: 0; overflow-y: auto; padding: 4px; border-radius: 12px; background: var(--rp-surface-2); scrollbar-width: thin; }
 .rp-libh { margin: 10px 8px 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--rp-muted); }
 .rp-lib > .rp-small { margin: 4px 8px 10px; line-height: 1.5; }
@@ -207,8 +227,16 @@
   background: var(--oc-role-on-surface, #1b1b1f); box-shadow: 0 1px 3px rgba(0,0,0,.3); opacity: 0; transition: opacity .12s; pointer-events: none; }
 .rp-pbarline:hover .rp-pbarknob, .rp-pbarline.dragging .rp-pbarknob, .rp-pbarline:focus-visible .rp-pbarknob { opacity: 1; }
 @media (hover: none) { .rp-pbarknob { opacity: 1; } }
-.rp-pright { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
-.rp-vol { width: 110px; accent-color: var(--rp-accent); }
+.rp-pright { display: flex; align-items: center; gap: 6px; justify-content: flex-end; min-width: 0; }
+.rp-vol { width: 110px; min-width: 60px; flex: 0 1 110px; accent-color: var(--rp-accent); }
+.rp-pvol-icon { margin-left: 4px; }
+/* «Me gusta» and «Añadir a lista», beside the song they are about */
+.rp-pacts { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.rp-pinfo .rp-menu { left: 0; right: auto; }
+/* the list it comes from, under the artist and the album */
+.rp-pfrom { display: flex; align-items: center; gap: 4px; }
+.rp-pfrom .rp-i { width: 13px; height: 13px; flex: none; }
+.rp-pfrom .rp-plink { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rp-perror { grid-column: 1 / -1; margin: 0; color: #c62f42; font-size: 12px; }
 .rp-queue { position: absolute; right: 12px; bottom: calc(100% + 8px); width: min(380px, calc(100vw - 24px)); max-height: 60vh; overflow-y: auto; z-index: 20;
   border-radius: 14px; background: var(--rp-surface); border: 1px solid var(--rp-line); box-shadow: 0 18px 50px rgba(0,0,0,.3); padding: 8px; }
@@ -829,8 +857,11 @@ button.rp-dev:hover { background: var(--rp-surface-2); }
 .rp-full-art { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 8px 0; }
 .rp-full-art img, .rp-full-art .rp-cover-none { width: min(100%, 52vh); aspect-ratio: 1; object-fit: cover; border-radius: 8px; box-shadow: 0 24px 60px rgba(0,0,0,.5); }
 .rp-full-art .rp-cover-none { height: auto; font-size: 72px; background: rgba(255,255,255,.08); }
-.rp-full-meta { display: grid; gap: 4px; min-width: 0; position: relative; padding-right: 52px; }
-.rp-full-like { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+.rp-full-meta { display: grid; gap: 4px; min-width: 0; position: relative; padding-right: 100px; }
+.rp-full-acts { position: absolute; right: 0; top: 50%; transform: translateY(-50%); display: flex; align-items: center; }
+.rp-full-acts .rp-fbtn { color: #fff; }
+.rp-full-acts .rp-fbtn.on { color: var(--rp-accent); }
+a.rp-full-from { color: inherit; text-decoration: none; }
 .rp-full-title { font-size: 22px; font-weight: 800; text-decoration: none; color: #fff !important; }
 .rp-full-artist { font-size: 15.5px; color: rgba(255,255,255,.75) !important; text-decoration: none; }
 .rp-full-progress { display: grid; gap: 2px; }
@@ -944,12 +975,15 @@ button.rp-dev:hover { background: var(--rp-surface-2); }
 .rp-panel-body { flex: 1; min-height: 0; overflow-y: auto; display: grid; gap: 6px; align-content: start; scrollbar-width: thin; }
 .rp-panel.rp-panel-page { height: 100%; padding: 18px 24px 24px; max-width: 760px; }
 .rp-queuelist { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
-.rp-queuelist li { display: grid; grid-template-columns: 44px minmax(0, 1fr) 32px; gap: 12px; align-items: center; padding: 6px 8px; border-radius: 10px; cursor: pointer; }
+.rp-queuelist li { display: grid; grid-template-columns: 44px minmax(0, 1fr) 28px 32px; gap: 8px 12px; align-items: center; padding: 6px 8px; border-radius: 10px; cursor: pointer; }
 .rp-queuelist li:hover { background: var(--rp-surface-2); }
 .rp-queuelist li.on { color: var(--rp-accent-2); background: var(--rp-surface-2); }
 .rp-queuelist li.past { opacity: .55; }
 .rp-queuelist-cover { width: 44px; height: 44px; border-radius: 5px; object-fit: cover; font-size: 18px; }
 .rp-queuelist-now { justify-self: center; width: 18px; height: 18px; }
+/* «Añadir a lista» of each song of the queue: on hover (always on a touch screen) */
+.rp-queuelist-add { display: inline-flex; justify-content: center; }
+@media (hover: hover) { .rp-queuelist li:not(:hover) .rp-queuelist-add .rp-mini:not([aria-expanded="true"]) { opacity: 0; } }
 .rp-devlist .rp-dev { width: 100%; text-align: left; font: inherit; }
 /* in a phone's player: on its colour, white */
 .rp-full-art.rp-full-panel { align-items: stretch; justify-content: stretch; padding: 0; }

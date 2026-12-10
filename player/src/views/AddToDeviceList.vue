@@ -1,12 +1,12 @@
 <template>
   <span ref="root" class="rp-add">
     <!-- in a row, a small round one; in a page's header, one of its round buttons (the icon alone, its name on hover) -->
-    <button :class="small ? 'rp-mini rp-add-mini' : 'rp-act'" :title="title" :aria-label="title" :aria-expanded="open" @click.stop="toggle">
-      <i :class="['rp-i', small ? 'rp-i-add' : 'rp-i-add-list']" aria-hidden="true"></i>
+    <button :class="buttonClass || (small ? 'rp-mini rp-add-mini' : 'rp-act')" :title="title" :aria-label="title" :aria-expanded="open" @click.stop="toggle">
+      <i :class="['rp-i', small && !buttonClass ? 'rp-i-add' : 'rp-i-add-list']" aria-hidden="true"></i>
     </button>
     <!-- a phone: the menu is a sheet from the bottom; touching outside it closes it -->
     <div v-if="open" class="rp-menu-backdrop" @click.stop="close()"></div>
-    <div v-if="open" class="rp-menu" role="menu" @click.stop>
+    <div v-if="open" :class="['rp-menu', { 'rp-menu-up': up }]" role="menu" @click.stop>
       <p class="rp-menu-head rp-muted rp-small">Añadir {{ whatNow }} a…</p>
       <button v-for="l in mine.lists" :key="l.id" class="rp-menu-item" role="menuitem" :disabled="busy" @click="add(l.id)">
         <i class="rp-i rp-i-playlist" aria-hidden="true"></i> <span class="rp-ellipsis">{{ l.name }}</span>
@@ -27,13 +27,15 @@ import { useStore } from '../lib/store'
 
 /** Adds songs (one, an album, an artist's) to a playlist of yours, or to a new one. `load`: the songs, asked when added
  *  (an album of the catalogue: its songs had, and the rest to listen to); `what`: what they are, in words. */
-const props = withDefaults(defineProps<{ songs: Song[]; small?: boolean; load?: () => Promise<Song[]>; what?: string }>(),
-                           { small: false, load: undefined, what: '' })
+const props = withDefaults(defineProps<{ songs: Song[]; small?: boolean; load?: () => Promise<Song[]>; what?: string; buttonClass?: string }>(),
+                           { small: false, load: undefined, what: '', buttonClass: '' })
 const { notify } = useStore()
 const root = ref<HTMLElement>()
 const open = ref(false)
 const busy = ref(false)
 const newName = ref('')
+/** opens upwards when there is no room below (the last rows of a page, the player's bar) */
+const up = ref(false)
 const whatNow = computed(() => props.what || (props.songs.length === 1 ? 'la canción' : `${props.songs.length} canciones`))
 const title = computed(() => `Añadir ${whatNow.value} a una lista`)
 /** the songs to add (asked now, if they are asked when added); none: said so */
@@ -54,6 +56,8 @@ function onOutside(e: MouseEvent) { if (root.value && !root.value.contains(e.tar
 function close() { open.value = false; document.removeEventListener('click', onOutside) }
 function toggle() {
   if (open.value) return close()
+  const r = root.value?.getBoundingClientRect()
+  up.value = !!r && window.innerHeight - r.bottom < Math.min(340, 120 + 36 * mine.lists.length) && r.top > window.innerHeight - r.bottom
   open.value = true
   document.addEventListener('click', onOutside)
 }

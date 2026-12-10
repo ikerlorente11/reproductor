@@ -42,9 +42,10 @@
             <i :class="['rp-i', e.kind === 'artist' ? 'rp-i-artist' : e.device ? 'rp-i-phone' : 'rp-i-folder']" aria-hidden="true"></i>
           </span>
           <span class="rp-librow-text">
-            <span class="rp-ellipsis">{{ e.name }}</span>
+            <span :class="['rp-ellipsis', { 'rp-nowlist': e.kind === 'list' && sounding(e.view) }]">{{ e.name }}</span>
             <small class="rp-muted rp-ellipsis">{{ e.note || kindName[e.kind] }}</small>
           </span>
+          <i v-if="e.kind === 'list' && sounding(e.view)" :class="['rp-i', 'rp-i-volume', 'rp-nowlist-icon', { paused: !player.playing }]" aria-label="Sonando ahora"></i>
         </a>
       </li>
     </ul>
@@ -62,6 +63,8 @@
 import { computed, nextTick, ref } from 'vue'
 import { useStore, type LibraryEntry, type View } from '../lib/store'
 import ListCover from './ListCover.vue'
+import { player, playingFrom } from '../lib/player'
+import { listKey } from '../lib/sources'
 
 /** A phone's «Tu biblioteca» tab: what is in the sidebar on a wide screen (your lists, artists and folders), each kind
  *  in its own section, with chips to show only one, like the music apps people know. */
@@ -81,6 +84,8 @@ const props = defineProps<{
 const { go } = useStore()
 type Kind = 'list' | 'artist' | 'album' | 'folder'
 const kindName: Record<Kind, string> = { list: 'Lista', artist: 'Artista', album: 'Disco', folder: 'Carpeta' }
+/** the list what sounds comes from */
+const sounding = (v: View) => !!playingFrom.value && playingFrom.value.key === listKey(v)
 const kinds = computed(() => [
   { key: 'lists', label: 'Listas', n: props.lists.length },
   { key: 'artists', label: 'Artistas', n: props.artists.length },

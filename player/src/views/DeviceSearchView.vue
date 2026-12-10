@@ -52,6 +52,7 @@ import { useStore } from '../lib/store'
 import DeviceAlbumCard from './DeviceAlbumCard.vue'
 import { isPhone } from '../lib/phone'
 import SongList from './SongList.vue'
+import { oncePerSong } from '../lib/library'
 
 /** Search in this device's music; `embedded`: a section of the server's search, with the words it was given. */
 const props = withDefaults(defineProps<{ q?: string; embedded?: boolean }>(), { q: '', embedded: false })
@@ -98,6 +99,7 @@ function onBlur() { clearTimeout(restTimer); restTimer = setTimeout(() => { focu
 const artists = computed(() => (lib.tracks, device!.artists.filter((a) => matchesName(a.name, q.value))))
 const albums = computed(() => (lib.tracks, device!.albums.filter((a) => matchesName(`${a.title} ${a.artist}`, q.value))))
 const tracks = computed(() => searchTracks(lib.tracks, q.value))
-const songs = computed(() => device!.songs(tracks.value.slice(0, props.embedded ? 10 : 100)))
+// the same song in two folders (or two copies of an album): once
+const songs = computed(() => oncePerSong(device!.songs(tracks.value.slice(0, props.embedded ? 30 : 300))).slice(0, props.embedded ? 10 : 100))
 onMounted(() => { if (!props.embedded && !isPhone.value) { box.value?.focus(); focused.value = false } })
 </script>

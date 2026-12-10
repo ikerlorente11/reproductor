@@ -1,10 +1,10 @@
 <template>
   <!-- without a server (pocket.ts): the lists of this device, which hold any song (one had or one to listen to) -->
-  <AddToDeviceList v-if="api.pocket && kind !== 'artist'" :songs="songs || []" :load="songs ? undefined : loadSongs" :what="what" :small="small" />
+  <AddToDeviceList v-if="api.pocket && kind !== 'artist'" :songs="songs || []" :load="songs ? undefined : loadSongs" :what="what" :small="small" :button-class="buttonClass" />
   <span v-else-if="!api.pocket" ref="root" class="rp-add">
     <!-- in a row, a small round one; in a page's header, one of its round buttons (the icon alone, its name on hover) -->
-    <button :class="small ? 'rp-mini rp-add-mini' : 'rp-act'" :title="title" :aria-label="title" :aria-expanded="open" @click.stop="toggle">
-      <i :class="['rp-i', small ? 'rp-i-add' : 'rp-i-add-list']" aria-hidden="true"></i>
+    <button :class="buttonClass || (small ? 'rp-mini rp-add-mini' : 'rp-act')" :title="title" :aria-label="title" :aria-expanded="open" @click.stop="toggle">
+      <i :class="['rp-i', small && !buttonClass ? 'rp-i-add' : 'rp-i-add-list']" aria-hidden="true"></i>
     </button>
     <!-- a phone: the menu is a sheet from the bottom; touching outside it closes it -->
     <div v-if="open" class="rp-menu-backdrop" @click.stop="close()"></div>
@@ -78,10 +78,10 @@ import AddToDeviceList from './AddToDeviceList.vue'
  * downloaded or not; only a list with its «Descargar» on has it downloaded.
  * Without a server (pocket.ts) the lists are this device's: the song (`songs`), or the release's songs asked then.
  */
-const props = withDefaults(defineProps<{ kind: Exclude<ItemKind, 'file'>; id: number; followed?: boolean; small?: boolean; songs?: Song[] }>(),
-                           { followed: true, small: false, songs: undefined })
-/** `added`: it went into a list (what it needs may be downloading now). */
-const emit = defineEmits<{ added: [] }>()
+const props = withDefaults(defineProps<{ kind: Exclude<ItemKind, 'file'>; id: number; followed?: boolean; small?: boolean; songs?: Song[]; buttonClass?: string }>(),
+                           { followed: true, small: false, songs: undefined, buttonClass: '' })
+/** `added`: it went into a list (what it needs may be downloading now); `changed`: into or out of one. */
+const emit = defineEmits<{ added: []; changed: [] }>()
 const { api, state, notify, refreshPlaylists, refreshFollows, refreshDownloads, files } = useStore()
 const root = ref<HTMLElement>()
 const open = ref(false)
@@ -216,6 +216,10 @@ async function songChoices(): Promise<Choice[]> {
                                      id: s.id, title: s.title, cover: null, keep: true, note: fmtTime(s.duration) }))
 }
 
+/** Whether the release it came with brings only this song to that list (a single). */
+async function bringsOnlyIt(h: Containing): Promise<boolean> {
+  try { return (await api.playlist(h.playlist_id)).songs.filter((s) => s.item_id === h.item_id).length <= 1 } catch (_) { return false }
+}
 /** Adds to the lists ticked now and takes it out of those unticked (a song that comes with a release: left out). */
 async function apply() {
   busy.value = true
@@ -239,7 +243,9 @@ async function apply() {
       into.push(p.name)
     }
     for (const h of removed.value) {
-      if (h.via === 'release' || h.via === 'artist') await api.exclude(h.playlist_id, h.key!, h.song)
+      // a single that brings only this song goes away whole (left out, the single would stay in the list, empty)
+      if (h.via === 'release' && await bringsOnlyIt(h)) await api.removeFromPlaylist(h.playlist_id, h.item_id)
+      else if (h.via === 'release' || h.via === 'artist') await api.exclude(h.playlist_id, h.key!, h.song)
       else await api.removeFromPlaylist(h.playlist_id, h.item_id)
       outOf.push(name(h.playlist_id))
     }
@@ -248,6 +254,7 @@ async function apply() {
     close()
     await Promise.all([refreshPlaylists(), downloads ? refreshDownloads() : null, downloads && props.kind === 'artist' && !props.followed ? refreshFollows() : null])
     if (into.length) emit('added')
+    if (into.length || outOf.length) emit('changed')
   } catch (err: any) {
     notify(err?.message || String(err), true)
     await refreshPlaylists()

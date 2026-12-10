@@ -24,7 +24,11 @@
          @touchstart.passive="swipeStart" @touchend="swipeEnd">
       <header class="rp-full-head">
         <button class="rp-iconbtn" aria-label="Cerrar el reproductor" @click="closeFull"><i class="rp-i rp-i-down" aria-hidden="true"></i></button>
-        <span class="rp-full-from">
+        <a v-if="!far && fromList" href="#" class="rp-full-from" :title="`Ir a la lista «${fromList.name}»`" @click.prevent="goFromFull(fromList.view)">
+          <small>De la lista</small>
+          <strong class="rp-ellipsis">{{ fromList.name }}</strong>
+        </a>
+        <span v-else class="rp-full-from">
           <small>{{ far ? 'Reproduciendo en' : shown.album ? 'Del disco' : 'Reproduciendo' }}</small>
           <strong class="rp-ellipsis">{{ far ? controlled?.name : shown.album || shown.artist }}</strong>
         </span>
@@ -45,8 +49,11 @@
         <a v-if="!far && artistView && shown.artist" href="#" class="rp-full-artist rp-ellipsis" @click.prevent="goFromFull(artistView)">{{ shown.artist }}</a>
         <span v-else class="rp-full-artist rp-ellipsis">{{ shown.artist }}</span>
         <PlaceMark v-if="!far && song" :place="of(song)" short class="rp-full-place" />
-        <button v-if="!far && song" :class="['rp-fbtn', 'rp-like', 'rp-full-like', { on: liked }]" :aria-label="liked ? 'Quitar de Me gusta' : 'Me gusta'"
-                :aria-pressed="liked" @click="toggleLike(song)"><i :class="['rp-i', liked ? 'rp-i-heart-fill' : 'rp-i-heart']" aria-hidden="true"></i></button>
+        <span v-if="!far && song" class="rp-full-acts">
+          <SongToList :song="song" button-class="rp-fbtn" />
+          <button :class="['rp-fbtn', 'rp-like', { on: liked }]" :aria-label="liked ? 'Quitar de Me gusta' : 'Me gusta'"
+                  :aria-pressed="liked" @click="toggleLike(song)"><i :class="['rp-i', liked ? 'rp-i-heart-fill' : 'rp-i-heart']" aria-hidden="true"></i></button>
+        </span>
       </div>
       <div class="rp-full-progress" @touchstart.stop.passive @touchend.stop>
         <div :class="['rp-pbarline', { dragging: dragAt !== null }]" role="slider" tabindex="0" aria-label="Posición"
@@ -101,9 +108,16 @@
           <a v-if="albumView && song.album" href="#" class="rp-plink" title="Ir al disco" @click.prevent="go(albumView)">{{ song.album }}</a>
           <template v-else>{{ song.album }}</template>
         </small>
+        <small v-if="fromList" class="rp-muted rp-ellipsis rp-plinks rp-pfrom">
+          <i class="rp-i rp-i-playlist" aria-hidden="true"></i>
+          <a href="#" class="rp-plink" :title="`Ir a la lista «${fromList.name}»`" @click.prevent="go(fromList.view)">{{ fromList.name }}</a>
+        </small>
       </span>
-      <button :class="['rp-pbtn', 'rp-like', { on: liked }]" :title="liked ? 'Quitar de Me gusta' : 'Me gusta'" :aria-pressed="liked" @click="toggleLike(song)">
-        <i :class="['rp-i', liked ? 'rp-i-heart-fill' : 'rp-i-heart']" aria-hidden="true"></i></button>
+      <span class="rp-pacts">
+        <button :class="['rp-pbtn', 'rp-like', { on: liked }]" :title="liked ? 'Quitar de Me gusta' : 'Me gusta'" :aria-pressed="liked" @click="toggleLike(song)">
+          <i :class="['rp-i', liked ? 'rp-i-heart-fill' : 'rp-i-heart']" aria-hidden="true"></i></button>
+        <SongToList :song="song" button-class="rp-pbtn" />
+      </span>
     </div>
     <div class="rp-pcenter">
       <div class="rp-pcontrols">
@@ -127,13 +141,13 @@
       </div>
     </div>
     <div class="rp-pright">
-      <DevicePicker v-if="connect.on" />
-      <button v-if="!far" :class="['rp-pbtn', { on: panel === 'info' }]" title="Información de la canción" :aria-pressed="panel === 'info'" @click="togglePanel('info')"><i class="rp-i rp-i-info" aria-hidden="true"></i></button>
       <button v-if="!far" :class="['rp-pbtn', { on: showLyrics }]" title="Letra" :aria-pressed="showLyrics" @click="togglePanel('lyrics')"><i class="rp-i rp-i-lyrics" aria-hidden="true"></i></button>
       <button v-if="!far" :class="['rp-pbtn', { on: showQueue }]" title="Cola" @click="togglePanel('queue')"><i class="rp-i rp-i-queue" aria-hidden="true"></i></button>
-      <PlaybackMenu v-if="!far" />
-      <button v-if="mini" class="rp-pbtn" title="Mini reproductor: una tarjeta pequeña, siempre encima, donde quieras" @click="mini.enter()"><i class="rp-i rp-i-mini" aria-hidden="true"></i></button>
-      <span class="rp-muted"><i class="rp-i rp-i-volume" aria-hidden="true"></i></span>
+      <DevicePicker v-if="connect.on" />
+      <!-- the timer and the speed: its button only while on (it says how long is left); from «⋯» otherwise -->
+      <PlaybackMenu v-if="!far" ref="playback" quiet />
+      <ActionMenu v-if="!far" :items="more" label="Más opciones" button-class="rp-pbtn" up />
+      <span class="rp-muted rp-pvol-icon"><i class="rp-i rp-i-volume" aria-hidden="true"></i></span>
       <input class="rp-vol" type="range" min="0" max="1" step="0.02" :value="view.volume" aria-label="Volumen"
              @input="control.volume(($event.target as HTMLInputElement).valueAsNumber)" />
     </div>
@@ -149,7 +163,7 @@ import { isPhone as phone, panel, togglePanel } from '../lib/phone'
 import { fmtTime } from '../lib/library'
 import { isLiked, toggleLike } from '../lib/mine'
 import { connect, control, controlled, remote } from '../lib/connect'
-import { hasNext, hasPrev, jump, nowPlaying as song, player, removeAt } from '../lib/player'
+import { hasNext, hasPrev, jump, nowPlaying as song, player, playingFrom, removeAt } from '../lib/player'
 import { useStore, type View } from '../lib/store'
 import DevicePicker from './DevicePicker.vue'
 import LyricsPanel from './LyricsPanel.vue'
@@ -158,6 +172,8 @@ import PlaceMark, { usePlaces } from './PlaceMark.vue'
 import DevicesPanel from './DevicesPanel.vue'
 import PlaybackMenu from './PlaybackMenu.vue'
 import SongInfoPanel from './SongInfoPanel.vue'
+import SongToList from './SongToList.vue'
+import ActionMenu, { type MenuAction } from './ActionMenu.vue'
 
 defineOptions({ inheritAttrs: false })
 const { go, server, device, mini } = useStore()
@@ -172,6 +188,15 @@ const view = computed(() => {
   return { playing: player.playing, loading: player.loading, time: player.time, duration: player.duration, shuffle: player.shuffle,
            repeat: player.repeat, volume: player.volume }
 })
+/** the list what sounds comes from (its page or its ▶): one more link, with the song's, the artist's and the album's */
+const fromList = computed(() => (far.value ? null : playingFrom.value))
+/** the bar's «⋯»: what is used now and then */
+const playback = ref<{ show: () => void } | null>(null)
+const more = computed<MenuAction[]>(() => [
+  { label: panel.value === 'info' ? 'Cerrar la información de la canción' : 'Información de la canción', icon: 'rp-i-info', run: () => togglePanel('info') },
+  { label: 'Temporizador y velocidad', note: 'Para que se pare sola, o más rápida o más lenta.', icon: 'rp-i-sleep', run: () => playback.value?.show() },
+  { label: 'Mini reproductor', note: 'Una tarjeta pequeña, siempre encima, donde quieras.', icon: 'rp-i-mini', if: !!mini, run: () => mini?.enter() }
+])
 /** the panel open (lyrics, queue, devices), shared with the Shell, which shows it in the page's place on a wide screen */
 const showLyrics = computed(() => panel.value === 'lyrics')
 const showQueue = computed(() => panel.value === 'queue')

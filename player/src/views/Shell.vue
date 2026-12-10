@@ -6,32 +6,18 @@
     <aside v-if="!phone" class="rp-side" aria-label="Tu biblioteca">
       <div class="rp-brand">
         <span class="rp-brand-mark" aria-hidden="true"><span class="rp-brand-disc"></span></span>
-        <strong>El Reproductor</strong>
+        <strong class="rp-ellipsis">El Reproductor</strong>
+        <span class="rp-grow"></span>
+        <a v-if="$slots.settings" href="#" :class="['rp-brandbtn', { on: view.v === 'settings' }]" title="Ajustes" aria-label="Ajustes" @click.prevent="go({ v: 'settings' })"><i class="rp-i rp-i-settings" aria-hidden="true"></i></a>
+        <a v-if="back" href="#" class="rp-brandbtn" :title="back.title || back.label" :aria-label="back.label" @click.prevent="back.go()"><i class="rp-i rp-i-back" aria-hidden="true"></i></a>
       </div>
-      <nav class="rp-nav">
-        <a href="#" :class="{ on: view.v === 'home' }" @click.prevent="go({ v: 'home' })"><span class="rp-ni"><i class="rp-i rp-i-home" aria-hidden="true"></i></span> Inicio</a>
-        <a href="#" :class="{ on: view.v === 'search' }" @click.prevent="view.v !== 'search' && go(searchView())"><span class="rp-ni"><i class="rp-i rp-i-search" aria-hidden="true"></i></span> Buscar</a>
-        <a v-if="hasYears" href="#" :class="{ on: view.v === 'years' || view.v === 'year' }" @click.prevent="go({ v: 'years' })"><span class="rp-ni"><i class="rp-i rp-i-music" aria-hidden="true"></i></span> Tus bandas sonoras</a>
-        <a v-if="mesa && !phone" href="#" :class="{ on: view.v === 'karaoke' }" @click.prevent="go({ v: 'karaoke' })">
-          <span class="rp-ni"><i class="rp-i rp-i-mic" aria-hidden="true"></i></span> Karaoke
-          <span v-if="mesa.state.cola.length" class="rp-count" :title="`${mesa.state.cola.length} en la cola del karaoke`">{{ mesa.state.cola.length }}</span>
+      <!-- the sections, a row of icons (their names on hover): the library below keeps the height -->
+      <nav class="rp-nav rp-navstrip" aria-label="Secciones">
+        <a v-for="n in navItems" :key="n.key" href="#" :class="{ on: n.on }" :title="n.title || n.label" :aria-label="n.label" :aria-current="n.on ? 'page' : undefined"
+           @click.prevent="n.go()">
+          <span v-if="n.spin" class="rp-spin"></span><i v-else :class="['rp-i', n.icon]" aria-hidden="true"></i>
+          <span v-if="n.count" :class="['rp-navcount', n.countClass]">{{ n.count }}</span>
         </a>
-        <a v-if="engine && !server" href="#" :class="{ on: view.v === 'get' }" @click.prevent="go({ v: 'get' })"><span class="rp-ni"><i class="rp-i rp-i-download" aria-hidden="true"></i></span> Descargar música</a>
-        <template v-if="server">
-          <a href="#" :class="{ on: view.v === 'downloads' }" @click.prevent="go({ v: 'downloads' })">
-            <span class="rp-ni"><span v-if="downloading" class="rp-spin"></span><template v-else><i class="rp-i rp-i-download" aria-hidden="true"></i></template></span> Descargas
-            <span v-if="state.downloads.active.length" class="rp-count" :title="`${state.downloads.active.length} descargándose o en espera`">{{ state.downloads.active.length }}</span>
-            <span v-else-if="state.downloads.failed.length" class="rp-count rp-count-bad" title="Con fallos">{{ state.downloads.failed.length }}</span>
-          </a>
-          <a v-if="soundliftState.url || soundliftState.unplaced" href="#" :class="{ on: view.v === 'soundlift' }" @click.prevent="go({ v: 'soundlift' })">
-            <span class="rp-ni"><span v-if="soundliftState.active" class="rp-spin"></span><template v-else><i class="rp-i rp-i-music" aria-hidden="true"></i></template></span> Descargar por enlace
-            <span v-if="soundliftState.review + soundliftState.unplaced" class="rp-count rp-count-alert"
-                  :title="`${soundliftState.review + soundliftState.unplaced} ${soundliftState.review + soundliftState.unplaced === 1 ? 'canción necesita' : 'canciones necesitan'} que decidas`">
-              <i class="rp-i rp-i-bell" aria-hidden="true"></i>{{ soundliftState.review + soundliftState.unplaced }}
-            </span>
-          </a>
-          <a v-if="!pocket" href="#" :class="{ on: view.v === 'spotify' }" @click.prevent="go({ v: 'spotify' })"><span class="rp-ni"><i class="rp-i rp-i-up" aria-hidden="true"></i></span> Traer tu Spotify</a>
-        </template>
       </nav>
       <div class="rp-lib">
         <div class="rp-libfilter">
@@ -119,9 +105,11 @@
             <a href="#" :class="{ on: isHere(p.view) }" @click.prevent="go(p.view)">
               <ListCover class="rp-avatar rp-avatar-song" :picture="p.picture" :covers="p.covers" :seed="p.seed || p.key" />
               <span class="rp-aname">
-                <span class="rp-ellipsis">{{ p.name }}</span>
+                <span :class="['rp-ellipsis', { 'rp-nowlist': sounding(p.view) }]">{{ p.name }}</span>
                 <small class="rp-muted rp-ellipsis">{{ p.note }}</small>
               </span>
+              <i v-if="sounding(p.view)" :class="['rp-i', 'rp-i-volume', 'rp-nowlist-icon', { paused: !player.playing }]" :title="player.playing ? 'Sonando ahora' : 'En pausa'"
+                 aria-label="Sonando ahora"></i>
             </a>
           </li>
         </ul>
@@ -144,8 +132,6 @@
           </li>
         </ul>
       </div>
-      <a v-if="$slots.settings" href="#" :class="['rp-back', { on: view.v === 'settings' }]" @click.prevent="go({ v: 'settings' })"><i class="rp-i rp-i-settings" aria-hidden="true"></i> Ajustes</a>
-      <a v-if="back" href="#" class="rp-back" :title="back.title || back.label" @click.prevent="back.go()"><i class="rp-i rp-i-back" aria-hidden="true"></i> {{ back.label }}</a>
     </aside>
 
     <main ref="mainEl" class="rp-main" @touchstart.passive="pullStart" @touchmove.passive="pullMove" @touchend="pullEnd" @touchcancel="pullEnd">
@@ -255,8 +241,8 @@ import { Memo } from '../lib/memo'
 import { createList, mine } from '../lib/mine'
 import { coversOf } from '../lib/listcover'
 import { Soundlift, soundliftState } from '../lib/soundlift'
-import { isAudioName, isBusy, libraryArtists, releaseSongs, type Song } from '../lib/library'
-import { nowPlaying, pause as pausePlayer, play, setLocalizer, setRadio, setResolver, setSourceOf } from '../lib/player'
+import { isAudioName, isBusy, libraryArtists, oncePerSong, releaseSongs, type Song } from '../lib/library'
+import { nowPlaying, pause as pausePlayer, play, player, playingFrom, setLocalizer, setRadio, setResolver, setSourceOf } from '../lib/player'
 import { localizer } from '../lib/localize'
 import { radioSongs } from '../lib/radio'
 import { listKey } from '../lib/sources'
@@ -577,7 +563,8 @@ const deviceSongs = computed(() => {
 const matchedSongs = computed(() => {
   if (!filtering.value || (!librarySongs.value && !device)) return []
   const words = plain(filter.value.trim()).split(/\s+/)
-  return [...(librarySongs.value || []), ...deviceSongs.value].filter((s) => { const text = plain(`${s.title} ${s.artist} ${s.album}`); return words.every((w) => text.includes(w)) })
+  // the same song on several releases (its album, its single, a compilation) or in the cloud and here: once
+  return oncePerSong([...(librarySongs.value || []), ...deviceSongs.value].filter((s) => { const text = plain(`${s.title} ${s.artist} ${s.album}`); return words.every((w) => text.includes(w)) }))
     .sort((a, b) => Number(!matches(a.title)) - Number(!matches(b.title)))   // title matches first
 })
 const shownSongs = computed(() => matchedSongs.value.slice(0, 30))
@@ -783,6 +770,8 @@ setLocalizer(localizer(server ? api : null, device))
 // the radio, when the queue ends: songs like the last ones, of the library (and of the artists Deezer relates, if the
 // app can ask it)
 setRadio((seeds, exclude) => radioSongs(seeds, exclude, { api: server && !pocket ? api : undefined, device, artists: () => library.artists, fetcher: props.openFetch || null }))
+/** the list what sounds comes from (marked in the library) */
+const sounding = (v: View) => !!playingFrom.value && playingFrom.value.key === listKey(v)
 // what is played from a list's page counts for that list («Lo que más escuchas» on Inicio)
 setSourceOf(() => {
   const v = view.value
@@ -839,6 +828,37 @@ function onKey(e: KeyboardEvent) {
 // Deezer for «Tu banda sonora» (genres, pictures): the app's own, else through the server (the web)
 setYearFetcher(props.openFetch || (server && !pocket ? api.deezerFetcher() : null))
 const hasYears = computed(() => years.list.some((y) => yearReady(y)))
+
+/** The sidebar's sections (a wide screen), each an icon: its name on hover, with how many are waiting or failed. */
+interface NavItem { key: string; label: string; title?: string; icon: string; on: boolean; go: () => void; spin?: boolean; count?: number; countClass?: string }
+const navItems = computed<NavItem[]>(() => {
+  const v = view.value.v
+  const to = (next: View) => () => go(next)
+  const items: NavItem[] = [
+    { key: 'home', label: 'Inicio', icon: 'rp-i-home', on: v === 'home', go: to({ v: 'home' }) },
+    { key: 'search', label: 'Buscar', icon: 'rp-i-search', on: v === 'search', go: () => { if (v !== 'search') go(searchView()) } }
+  ]
+  if (hasYears.value) items.push({ key: 'years', label: 'Tus bandas sonoras', icon: 'rp-i-music', on: v === 'years' || v === 'year', go: to({ v: 'years' }) })
+  if (mesa) {
+    const n = mesa.state.cola.length
+    items.push({ key: 'karaoke', label: 'Karaoke', title: n ? `Karaoke · ${n} en la cola` : 'Karaoke', icon: 'rp-i-mic', on: v === 'karaoke', go: to({ v: 'karaoke' }), count: n || undefined })
+  }
+  if (engine && !server) items.push({ key: 'get', label: 'Descargar música', icon: 'rp-i-download', on: v === 'get', go: to({ v: 'get' }) })
+  if (server) {
+    const active = state.downloads.active.length, failed = state.downloads.failed.length
+    items.push({ key: 'downloads', label: 'Descargas', icon: 'rp-i-download', on: v === 'downloads', go: to({ v: 'downloads' }), spin: downloading.value,
+                 title: active ? `Descargas · ${active} descargándose o en espera` : failed ? `Descargas · ${failed} con fallos` : 'Descargas',
+                 count: active || failed || undefined, countClass: !active && failed ? 'rp-navcount-bad' : '' })
+    if (soundliftState.url || soundliftState.unplaced) {
+      const decide = soundliftState.review + soundliftState.unplaced
+      items.push({ key: 'soundlift', label: 'Descargar por enlace', icon: 'rp-i-web', on: v === 'soundlift', go: to({ v: 'soundlift' }), spin: soundliftState.active > 0,
+                   title: decide ? `Descargar por enlace · ${decide} ${decide === 1 ? 'canción necesita' : 'canciones necesitan'} que decidas` : 'Descargar por enlace',
+                   count: decide || undefined, countClass: 'rp-navcount-bad' })
+    }
+    if (!pocket) items.push({ key: 'spotify', label: 'Traer tu Spotify', icon: 'rp-i-up', on: v === 'spotify', go: to({ v: 'spotify' }) })
+  }
+  return items
+})
 onMounted(() => {
   loadYears().then(() => remindYear())
   connect()
