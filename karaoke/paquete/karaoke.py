@@ -148,7 +148,12 @@ def letra(carpeta: Path, modelo: Path, idioma: str | None):
         if p - ultimo[0] >= 0.02 or p >= 1:
             ultimo[0] = p
             _decir(fase='transcribiendo', progreso=round(p, 3))
-    hecha = whisper.transcribir(audio.leer(voz, 16000, 1)[0], modelo, idioma, progreso)
+    try:
+        m = json.loads((carpeta / 'melodia.json').read_text(encoding='utf-8'))
+        f0, hop = m['f0'], m['hop']
+    except (OSError, ValueError, KeyError):
+        f0, hop = None, 0.01
+    hecha = whisper.transcribir(audio.leer(voz, 16000, 1)[0], modelo, idioma, progreso, f0, hop)
     datos = {'paquete': VERSION, 'modelo': whisper.MODELO.split('/')[-1], **hecha,
              'tiempo': round(time.perf_counter() - t0, 1), 'hecho': time.strftime('%Y-%m-%dT%H:%M:%S')}
     tmp = carpeta / 'letra.part'

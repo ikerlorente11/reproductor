@@ -53,7 +53,7 @@ def _toca(nota: int, largo: int) -> bool:
 _INVENTADAS = re.compile(
     r"^(thank you( (so much|very much))?( for watching)?|thanks for watching|please subscribe|subscribe|bye|you|"
     r"we'll be right back|gracias( por ver( el video)?)?|suscr[ií]bete|subt[ií]tulos.*|amara\.org.*|"
-    r"vielen dank|untertitel.*|ご視聴ありがとうございました|ありがとうございました)[.!¡?]*$", re.I)
+    r"vielen dank|untertitel.*|das war'?s( für heute)?|musik|amen|ご視聴ありがとうございました|ありがとうございました)[.!¡?]*$", re.I)
 
 
 def _texto(s: str) -> str:
@@ -119,18 +119,67 @@ def lineas(segs) -> list[dict]:
     return [l for l in out if l['text']]
 
 
-def transcribir(voz16k, modelo: Path, idioma: str | None = None, progreso=None) -> dict:
+def _seguro(s) -> bool:
+    """A segment written again in a part the first pass left empty: only if it is words Whisper is fairly sure of (on
+    humming and instruments, alone, it makes up a word or two: «Musik», «Amen»)."""
+    palabras = [p for p in (s.words or []) if p.word.strip()]
+    return len(palabras) >= 2 and sum(p.probability for p in palabras) / len(palabras) >= 0.5 and s.avg_logprob > -1.0
+
+
+def _cantado(f0: list[float], hop: float) -> list[tuple[float, float]]:
+    """Where somebody sings, from the karaoke's melody: voiced runs joined across gaps under 1.5 s."""
+    tramos: list[list[float]] = []
+    for i, v in enumerate(f0):
+        if v <= 0:
+            continue
+        t = i * hop
+        if tramos and t - tramos[-1][1] <= 1.5:
+            tramos[-1][1] = t + hop
+        else:
+            tramos.append([t, t + hop])
+    return [(a, b) for a, b in tramos if b - a >= 0.3]
+
+
+def huecos(segs, f0: list[float], hop: float, minimo: float = 4.0) -> list[tuple[float, float]]:
+    """Where the melody says somebody sings and no lyrics came out (at least `minimo` seconds sung): Whisper sometimes
+    takes a 30 s window as done early and skips the rest of it, and its voice filter swallows a whispered voice."""
+    dichos = [(s.start - 0.5, s.end + 0.5) for s in segs]
+    sueltos: list[list[float]] = []   # sung and not covered, joined across gaps under 3 s: [start, end, seconds sung]
+    for a, b in _cantado(f0, hop):
+        cortes = [(a, b)]
+        for x, y in dichos:
+            cortes = [p for c, d in cortes for p in ((c, min(d, x)), (max(c, y), d)) if p[1] - p[0] > 0.05]
+        for c, d in cortes:
+            if sueltos and c - sueltos[-1][1] < 3:
+                sueltos[-1][1] = d
+                sueltos[-1][2] += d - c
+            else:
+                sueltos.append([c, d, d - c])
+    return [(round(c, 2), round(d, 2)) for c, d, cantado in sueltos if cantado >= minimo]
+
+
+def transcribir(voz16k, modelo: Path, idioma: str | None = None, progreso=None, f0: list[float] | None = None,
+                hop: float = 0.01) -> dict:
     """The lyrics of a voice (mono, 16 kHz, float32): {'idioma', 'lineas': [{'t', 'e', 'text', 'palabras'}]}.
-    `idioma`: ISO 639-1 (es, en…), or none to let Whisper tell (from where somebody sings)."""
+    `idioma`: ISO 639-1 (es, en…), or none to let Whisper tell (from where somebody sings). `f0`: the karaoke's melody
+    (every `hop` s), to write again the parts sung that came out empty."""
     from faster_whisper import WhisperModel
     hilos = max(1, min(8, (os.cpu_count() or 4)))
     m = WhisperModel(str(modelo), device='cpu', compute_type='int8', cpu_threads=hilos)
     duracion = len(voz16k) / 16000
-    segs, info = m.transcribe(voz16k, language=idioma or None, word_timestamps=True, vad_filter=True,
-                              condition_on_previous_text=False, beam_size=5, language_detection_segments=3)
+    opciones = dict(word_timestamps=True, condition_on_previous_text=False, beam_size=5)
+    segs, info = m.transcribe(voz16k, language=idioma or None, vad_filter=True, language_detection_segments=3, **opciones)
     todos = []
     for s in segs:
         todos.append(s)
         if progreso and duracion:
-            progreso(min(1.0, s.end / duracion))
+            progreso(min(0.95, s.end / duracion))
+    # the parts sung that came out empty, one by one (on their own Whisper does hear them)
+    for a, b in huecos(todos, f0 or [], hop):
+        trozo, _ = m.transcribe(voz16k, language=info.language, clip_timestamps=[max(0.0, a - 1), min(duracion, b + 1)],
+                                hallucination_silence_threshold=2.0, **opciones)
+        todos += [s for s in trozo if _seguro(s) and not any(s.start < y and s.end > x for x, y in ((t.start, t.end) for t in todos))]
+    todos.sort(key=lambda s: s.start)
+    if progreso:
+        progreso(1.0)
     return {'idioma': info.language, 'idioma_seguro': round(info.language_probability, 2), 'lineas': lineas(_sin_inventos(todos))}
