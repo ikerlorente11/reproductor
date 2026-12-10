@@ -27,9 +27,10 @@
     </div>
     <div v-else ref="box" :class="['rp-lyrics-body', { 'rp-lyrics-adjusting': adjusting }]">
       <p v-if="loading" class="rp-muted"><span class="rp-spin"></span> Buscando la letra…</p>
-      <p v-else-if="error && !genActive" class="rp-muted">{{ error }}</p>
-      <template v-else-if="!lyrics?.found || genActive">
-        <p v-if="!genActive" class="rp-muted">No hay letra de esta canción.</p>
+      <template v-else-if="error || !lyrics?.found || genActive">
+        <!-- a failed search still lets the karaoke write them (kept on this PC, sent up when the server answers) -->
+        <p v-if="!genActive" class="rp-muted">{{ error || 'No hay letra de esta canción.' }}
+          <button v-if="error" class="rp-btn rp-small" @click="load">Reintentar</button></p>
         <div v-if="generador && genState?.puede" class="rp-lyrics-gen">
           <template v-if="genActive && job">
             <p class="rp-small"><span class="rp-spin"></span> {{ jobText }}</p>
