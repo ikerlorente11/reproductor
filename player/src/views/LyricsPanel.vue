@@ -255,6 +255,12 @@ function startEdit() {
   editLines.value = l.synced.map((x) => ({ t: x.t, e: x.e ?? x.t, text: x.text, ...(x.palabras ? { palabras: x.palabras } : {}), id: ++ids }))
   confirming.value = null
   editing.value = true
+  // straight to the line being sung, in the middle (it does not follow the song afterwards: the list keeps still while typing)
+  nextTick(() => {
+    const box = editBox.value
+    const el = box?.querySelectorAll('.rp-lyrics-edit li')[Math.max(0, editCurrent.value)] as HTMLElement | undefined
+    if (box && el) box.scrollTop = el.offsetTop - box.clientHeight / 2 + el.offsetHeight / 2
+  })
 }
 function changeLine(i: number, text: string) {
   const l = editLines.value[i]
