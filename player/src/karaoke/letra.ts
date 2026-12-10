@@ -52,6 +52,62 @@ export function desfaseLetra(lineas: Linea[], f0: ArrayLike<number>, hop: number
   return Math.abs(mejor) >= 0.15 && base - min >= 0.1 ? Math.round(mejor * 100) / 100 : 0
 }
 
+/** Whether a line has words to sing (not an empty line nor a ♪). */
+export const conPalabras = (l: Linea) => plano(l.text).replace(/[^a-z0-9ñ]/g, '').length > 0
+
+/** A silence of the voice this long ends a line's singing (what comes after is not that line's). */
+const SILENCIO_FIN = 1.5
+/** Before its time, a line's voice may already come in (lyrics a bit late). */
+const ANTES = 0.4
+
+/**
+ * Where the singing of line `i` ends (seconds): the voice's phrase from its start (its notes, joined while the voice
+ * stops for less than SILENCIO_FIN), up to the next line with words (an empty line or a ♪ does not cut a line still
+ * being sung) and at most what its words take (0.6 s a syllable and 2 s more, 4 to 10 s): a long «uoooo» after the last
+ * line is not that line's.
+ */
+export function finCanto(lineas: Linea[], i: number, notas: Nota[]): number {
+  const l = lineas[i]
+  if (!l) return 0
+  let siguiente = Infinity
+  for (let k = i + 1; k < lineas.length; k++) if (conPalabras(lineas[k])) { siguiente = lineas[k].t; break }
+  const largo = Math.min(10, Math.max(4, 2 + 0.6 * l.text.split(/\s+/).reduce((s, w) => s + silabas(w), 0)))
+  const tope = Math.min(siguiente, l.t + largo)
+  let fin: number | null = null
+  for (const n of notas) {
+    if (n.b <= l.t - ANTES) continue
+    if (n.a >= tope) break
+    if (fin !== null && n.a - fin >= SILENCIO_FIN) break
+    fin = Math.max(fin ?? n.a, Math.min(n.b, tope))
+  }
+  return fin ?? Math.min(tope, l.t + 2)
+}
+
+/**
+ * Which notes are sung with words (true) and which are not (false: the voice with no lyrics there, as a long «uoooo»,
+ * a hum before the first line or in an instrumental break): only the first are there to be sung and scored. Without
+ * lyrics, all of them.
+ */
+export function notasConLetra(notas: Nota[], lineas: Linea[]): boolean[] {
+  const conLetra = lineas.map((l, i) => ({ i, l })).filter(({ l }) => conPalabras(l))
+  if (!conLetra.length) return notas.map(() => true)
+  const tramos = conLetra.map(({ i, l }) => [l.t - ANTES, finCanto(lineas, i, notas)] as const)
+  return notas.map((n) => tramos.some(([a, b]) => n.a >= a && n.a < b))
+}
+
+/**
+ * The line to show at second `t`: the one started, but a line still being sung stays on while an empty line or a ♪
+ * (which lyrics often put early, before the voice has finished) has come; -1 before the first.
+ */
+export function lineaMostrada(lineas: Linea[], notas: Nota[], t: number): number {
+  let i = -1
+  for (let k = 0; k < lineas.length && lineas[k].t <= t; k++) i = k
+  if (i <= 0 || conPalabras(lineas[i])) return i
+  let k = i - 1
+  while (k > 0 && !conPalabras(lineas[k])) k--
+  return conPalabras(lineas[k]) && t < finCanto(lineas, k, notas) ? k : i
+}
+
 /** About how many syllables a word has (groups of vowels; at least one): what it takes to sing it. */
 export function silabas(palabra: string): number {
   const p = plano(palabra).replace(/[^a-zñ]/g, '')

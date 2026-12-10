@@ -133,3 +133,4 @@
 .rke-sesion small { opacity: .6; }
 
 .rke-consejo { margin: 0; max-width: 760px; padding: 8px 16px; border-radius: 12px; background: rgba(255, 176, 32, .14); color: #ffd27a; font-size: .95em; }
+.rke-vernota { margin-top: 1vh; justify-self: center; animation: rke-late 1s ease-out both; }

@@ -242,7 +242,7 @@ export class Mesa {
           try { url = await this.url(c) } catch (_) { continue }
           this.urls.set(c.key, url)
         }
-        pedidos.push({ clave: c.key, url, titulo: [c.artist, c.title].filter(Boolean).join(' - ') })
+        pedidos.push({ clave: c.key, url, titulo: [c.artist, c.title].filter(Boolean).join(' - '), cancion: c })
       }
       await p.setCola(pedidos).catch(() => {})
     })
@@ -365,16 +365,17 @@ export function useMesa(): Mesa {
 }
 
 const FORMA = 'reproductor.karaoke.forma'
-/** How the last song was added: the next one is offered so. */
+/** How the last song was added: the next one is offered so (but scored: «diversión» is chosen each time, so a song
+ *  sung for fun once does not leave the rest without their score). */
 export function ultimaForma(): Forma {
   try {
     const f = JSON.parse(localStorage.getItem(FORMA) || 'null')
-    if (f && CANTANTES[f.modo as Modo]) return { modo: f.modo, cantantes: Array.isArray(f.cantantes) ? f.cantantes : [], voz: !!f.voz, diversion: !!f.diversion }
+    if (f && CANTANTES[f.modo as Modo]) return { modo: f.modo, cantantes: Array.isArray(f.cantantes) ? f.cantantes : [], voz: !!f.voz, diversion: false }
   } catch (_) {}
   return { modo: 'solo', cantantes: [], voz: false, diversion: false }
 }
 export function recordarForma(f: Forma) {
-  try { localStorage.setItem(FORMA, JSON.stringify(f)) } catch (_) {}
+  try { localStorage.setItem(FORMA, JSON.stringify({ ...f, diversion: false })) } catch (_) {}
 }
 
 const miles = new Intl.NumberFormat('es-ES', { useGrouping: 'always' } as unknown as Intl.NumberFormatOptions)

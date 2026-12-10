@@ -19,6 +19,10 @@
           <i class="rp-i rp-i-mic" aria-hidden="true"></i>
           <input type="range" min="0" max="1" step="0.01" :value="v.volumenVoz" aria-label="Volumen de la voz original" @input="escenario.volumenVoz(+($event.target as HTMLInputElement).value)" />
         </label>
+        <button v-if="v.fase === 'cantando'" class="rke-btn"
+                :title="v.acabada ? 'Terminar y ver la nota' : 'Terminar aquí: lo que queda cuenta como no cantado'" @click="escenario.terminar()">
+          <i class="rp-i rp-i-check" aria-hidden="true"></i> Terminar
+        </button>
         <button v-if="cola" class="rke-btn" @click="viendoCola = true"><i class="rp-i rp-i-queue" aria-hidden="true"></i> Cola <span v-if="mesa.state.cola.length" class="rke-n">{{ mesa.state.cola.length }}</span></button>
         <button class="rke-btn" :title="v.fase === 'cantando' ? 'Salir: la canción queda en el histórico como cancelada' : 'Salir del escenario'" @click="escenario.salir()">
           <i class="rp-i rp-i-close" aria-hidden="true"></i> Salir
@@ -89,6 +93,9 @@
         <p ref="actual" :class="['rke-linea', 'rke-linea-actual', { 'rke-aprox': partitura?.aproximada }]" :style="{ '--rk-c': colorLinea(linea) }">{{ textoLinea(linea) }}</p>
         <p class="rke-linea rke-linea-siguiente" :style="{ '--rk-c': colorLinea(linea + 1) }">{{ textoLinea(linea + 1) }}</p>
         <p v-if="!partitura?.lineas.length" class="rke-sinletra">Sin letra: sigue las notas</p>
+        <button v-if="v.acabada && v.puntua" class="rke-btn rke-btn-grande rke-vernota" @click="escenario.terminar()">
+          <i class="rp-i rp-i-trophy" aria-hidden="true"></i> {{ v.ronda < v.rondas - 1 ? 'Terminar la ronda' : 'Ver la nota' }}
+        </button>
       </div>
       <span class="rke-avance"><i ref="barra"></i></span>
     </section>
@@ -138,6 +145,8 @@
         </span>
       </div>
       <p class="rke-canta">«{{ v.turno.cancion.title }}»</p>
+      <p v-if="v.turno.diversion" class="rke-sub">Cantada en modo diversión: sin puntos.</p>
+      <p v-else-if="!v.puntua" class="rke-sub">Sin nota: no se pudo medir su melodía.</p>
       <p class="rke-sub">{{ siguienteTexto }}</p>
       <div class="rke-acciones"><button class="rke-btn rke-btn-grande" @click="escenario.ya()">Siguiente</button></div>
     </section>
@@ -171,8 +180,9 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { lineaEn, quienCanta } from './actuacion'
-import { rellenoLinea } from './letra'
+import { finCanto, lineaMostrada, rellenoLinea } from './letra'
 import { notaEn, plegar, tonoEn } from './melodia'
+import { distancia } from './puntuacion'
 import type { Escenario } from './escenario'
 import { fmtPuntos, ganador, marcadorSesion } from './mesa'
 import './escenario.css'
@@ -298,18 +308,18 @@ function dibujar() {
   if (!p || !c) return
   const t = escenario.tiempo()
 
-  // the lyrics: the line sounding, filled as it goes; before a line, how long until it starts
-  const i = lineaEn(p.lineas, t)
+  // the lyrics: the line sounding, filled as it goes (one still sung stays while an early ♪ comes); before a line, how
+  // long until it starts
+  const i = p.aproximada ? lineaEn(p.lineas, t) : lineaMostrada(p.lineas, p.notas, t)
   if (i !== linea.value) linea.value = i
+  const cur = p.lineas[i]
+  const finCur = cur && !p.aproximada ? finCanto(p.lineas, i, p.notas) : 0
   // word by word: as the separated voice sings the line (its silences hold it)
-  const cur0 = p.lineas[i]
-  const fill = p.aproximada || !cur0 ? 0
-    : rellenoLinea(cur0.text, cur0.t, Math.min(p.lineas[i + 1]?.t ?? v.duracion, cur0.t + 10), p.notas, t)
+  const fill = p.aproximada || !cur ? 0 : rellenoLinea(cur.text, cur.t, Math.max(cur.t + 0.5, finCur), p.notas, t)
   actual.value?.style.setProperty('--rk-p', `${Math.round(fill * 1000) / 10}%`)
   const prox = p.lineas[i + 1]
   const hueco = prox ? prox.t - t : 0
-  const cur = p.lineas[i]
-  const sinCantar = i < 0 || (cur && !cur.text.trim()) || (cur && t - cur.t > 6)
+  const sinCantar = i < 0 || (cur && !cur.text.trim()) || (cur && (p.aproximada ? t - cur.t > 6 : t > finCur + 0.3))
   entrada.value = prox && sinCantar && hueco > 0 && hueco <= 4 ? '●'.repeat(Math.ceil(hueco)) : i < 0 && prox ? '♪ Intro' : ''
   if (barra.value && v.duracion) barra.value.style.width = `${Math.min(100, (t / v.duracion) * 100)}%`
 
@@ -334,56 +344,92 @@ function dibujar() {
   g.lineWidth = dpr
   for (let n = min; n <= max; n++) if (n % 12 === 0 || n % 12 === 7) { g.beginPath(); g.moveTo(0, Y(n)); g.lineTo(W, Y(n)); g.stroke() }
 
-  // the notes
+  // the notes: the bar's outline, filled where it is sung in tune as it goes (gold all of it once it was perfect); those
+  // the voice sings with no words (a long «uoooo») faint, to sing them or not
   const h = Math.max(6 * dpr, alto * 0.62)
+  const cantado = escenario.cantado
+  const hop = p.hop
   for (let k = 0; k < p.notas.length; k++) {
     const nota = p.notas[k]
     if (nota.b < t - ATRAS) continue
     if (nota.a > t + DELANTE) break
     const n = enRango(nota.n)
     const xa = X(nota.a)
-    const xb = X(nota.b)
+    const w = Math.max(h, X(nota.b) - xa)
     const y = Y(n) - h / 2
-    const ahora = nota.a <= t && nota.b >= t
-    // a note sung: gold if it was perfect, its colour if it went well, faint if it did not
+    const color = colorNota(nota.a)
+    if (p.opcional[k]) {
+      g.globalAlpha = 0.16
+      g.fillStyle = color
+      redondo(g, xa, y, w, h, h / 2)
+      g.fill()
+      continue
+    }
     const q = p.calidad[k]
     const dorada = !isNaN(q) && q >= 0.88
-    g.globalAlpha = nota.b >= t ? 1 : isNaN(q) ? 0.35 : q >= 0.5 ? 0.95 : 0.22
-    g.fillStyle = dorada ? '#ffd23f' : colorNota(nota.a)
-    g.shadowColor = g.fillStyle
-    g.shadowBlur = ahora ? 22 * dpr : dorada ? 16 * dpr : 0
-    redondo(g, xa, y, Math.max(h, xb - xa), h, h / 2)
+    const ahora = nota.a <= t && nota.b >= t
+    // the bar, empty: its inside faint, its edge in its colour
+    redondo(g, xa, y, w, h, h / 2)
+    g.globalAlpha = nota.b < t && !isNaN(q) && q < 0.25 ? 0.14 : 0.26
+    g.fillStyle = dorada ? '#ffd23f' : color
     g.fill()
+    g.globalAlpha = nota.b < t ? 0.45 : 0.9
+    g.lineWidth = Math.max(1.5, 2 * dpr)
+    g.strokeStyle = dorada ? '#ffd23f' : color
+    g.stroke()
+    if (dorada) {
+      g.globalAlpha = 1
+      g.shadowColor = '#ffd23f'
+      g.shadowBlur = 16 * dpr
+      g.fill()
+      g.shadowBlur = 0
+      continue
+    }
+    // filled where the voice was on the note (an octave up or down is the same note), up to now
+    if (!cantado || nota.a > t) continue
+    const ka = Math.round(nota.a / hop)
+    const kb = Math.min(Math.round(nota.b / hop), Math.round(t / hop))
+    g.save()
+    redondo(g, xa, y, w, h, h / 2)
+    g.clip()
+    g.globalAlpha = 1
+    g.fillStyle = color
+    g.shadowColor = color
+    g.shadowBlur = ahora ? 22 * dpr : 8 * dpr
+    let desde = -1
+    for (let f = ka; f <= kb; f++) {
+      const bien = f < kb && afinadoEn(cantado, f, nota.n)
+      if (bien && desde < 0) desde = f
+      else if (!bien && desde >= 0) { g.fillRect(X(desde * hop), y, X(f * hop) - X(desde * hop) + 1, h); desde = -1 }
+    }
+    g.restore()
   }
   g.globalAlpha = 1
   g.shadowBlur = 0
 
-  // the singer's voice: brought to the octave of the note it sings (or of the melody there)
+  // the singer's voice now: a light on the line of now, at the note it sings (brought to its octave)
   const voz = escenario.voz
-  g.lineWidth = 5 * dpr
-  g.lineCap = 'round'
-  g.lineJoin = 'round'
-  g.strokeStyle = '#ffffff'
-  g.shadowColor = colorLinea(i)
-  g.shadowBlur = 14 * dpr
-  g.beginPath()
-  let antes: { x: number; t: number } | null = null
-  for (const punto of voz) {
-    if (punto.t < t - ATRAS || isNaN(punto.m)) { antes = null; continue }
-    const objetivo = notaEn(p.notas, punto.t, 0.25)?.n ?? tonoEn(p.tono, p.hop, punto.t)
-    const m = enRango(isNaN(objetivo) ? punto.m : plegar(punto.m, objetivo))
-    const x = X(punto.t)
-    const y = Y(m)
-    if (antes && punto.t - antes.t < 0.05) g.lineTo(x, y)
-    else g.moveTo(x, y)
-    antes = { x, t: punto.t }
+  const ultimo = voz[voz.length - 1]
+  if (ultimo && !isNaN(ultimo.m) && ultimo.t >= t - 0.15) {
+    const objetivo = notaEn(p.notas, ultimo.t, 0.25)?.n ?? tonoEn(p.tono, p.hop, ultimo.t)
+    const m = enRango(isNaN(objetivo) ? ultimo.m : plegar(ultimo.m, objetivo))
+    g.fillStyle = '#ffffff'
+    g.shadowColor = colorLinea(i)
+    g.shadowBlur = 18 * dpr
+    g.beginPath()
+    g.arc(x0, Y(m), Math.max(5 * dpr, h * 0.42), 0, Math.PI * 2)
+    g.fill()
+    g.shadowBlur = 0
   }
-  g.stroke()
-  g.shadowBlur = 0
 
   // now
   g.fillStyle = 'rgba(255,255,255,.85)'
   g.fillRect(x0 - dpr, 0, 2 * dpr, H)
+}
+/** Whether the voice was on note `n` at frame `f` (within a semitone, any octave), allowing it a few frames late or early. */
+function afinadoEn(voz: Float32Array, f: number, n: number): boolean {
+  for (let j = f - 3; j <= f + 3; j++) if (j >= 0 && j < voz.length && !isNaN(voz[j]) && distancia(voz[j], n) <= 100) return true
+  return false
 }
 function redondo(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number) {
   g.beginPath()

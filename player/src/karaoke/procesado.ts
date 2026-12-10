@@ -7,8 +7,13 @@
 import { reactive } from 'vue'
 import type { LetrasBackend } from '../lib/generadas.ts'
 
-/** A song for the karaoke: its key, the URL it plays from (the app fetches it from there) and its name. */
-export interface Pedido { clave: string; url: string; titulo?: string }
+/** A song for the karaoke: its key, the URL it plays from (the app fetches it from there) and its name; `cancion`, the
+ *  song as the pages show it, kept with what is prepared (for the list of songs prepared). */
+export interface Pedido { clave: string; url: string; titulo?: string; cancion?: unknown }
+
+/** A song prepared, in the cache: its key, the song as it was sent (null if it was prepared before it was kept), when
+ *  it was last sung or prepared (ms) and how much it takes. */
+export interface Preparada { clave: string; cancion: unknown | null; usado: number; bytes: number }
 
 /** `modelo` (Whisper's model downloading) and `transcribiendo` only while writing a song's lyrics (generadas.ts) */
 export type Estado = 'pendiente' | 'obteniendo' | 'leyendo' | 'separando' | 'melodia' | 'guardando' | 'modelo' | 'transcribiendo' | 'lista' | 'error'
@@ -67,6 +72,10 @@ export interface KaraokeBackend {
   onTrabajo(fn: (t: Trabajo) => void): () => void
   /** a song ready to sing (null if it is not); it counts as sung now (the cache keeps the last sung) */
   cancion(clave: string): Promise<CancionKaraoke | null>
+  /** the songs prepared, the last sung first (an app that cannot say, none) */
+  preparadas?(): Promise<Preparada[]>
+  /** a song taken out of the cache (not one of the queue) */
+  borrarPreparada?(clave: string): Promise<void>
   /** the cache's limit (bytes; null: the default, 5 GB) */
   setLimite(bytes: number | null): Promise<void>
   vaciar(): Promise<void>
@@ -121,7 +130,9 @@ export class KaraokeProcesado {
     progress: { done: 0, total: 0 },
     error: '',
     /** how each song of the queue goes, by its key */
-    trabajos: {} as Record<string, Trabajo>
+    trabajos: {} as Record<string, Trabajo>,
+    /** the songs prepared (null until known, or if the app cannot say) */
+    preparadas: null as Preparada[] | null
   })
 
   constructor(backend: KaraokeBackend) {
@@ -136,7 +147,24 @@ export class KaraokeProcesado {
 
   async refresh(): Promise<KaraokeStatus> {
     this.state.status = await this.backend.status()
+    this.cargarPreparadas()
     return this.state.status
+  }
+
+  /** The songs prepared, again (at each one finished, emptied or trimmed). */
+  async cargarPreparadas(): Promise<void> {
+    if (!this.backend.preparadas) return
+    try { this.state.preparadas = await this.backend.preparadas() } catch (_) {}
+  }
+
+  /** Whether a song is prepared (in the cache), by its key. */
+  preparada(clave: string): boolean {
+    return !!this.state.preparadas?.some((p) => p.clave === clave) || this.state.trabajos[clave]?.estado === 'lista'
+  }
+
+  async borrarPreparada(clave: string): Promise<void> {
+    await this.backend.borrarPreparada?.(clave)
+    await this.refresh()
   }
 
   /** The newest pack published. Not finding one only matters while there is none installed. */

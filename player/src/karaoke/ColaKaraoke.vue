@@ -15,6 +15,7 @@
             <img v-if="s.cover" :src="s.cover" alt="" class="rk-cover" loading="lazy" />
             <span v-else class="rk-cover rk-cover-none"><i class="rp-i rp-i-music" aria-hidden="true"></i></span>
             <span class="rk-fila-main"><strong class="rp-ellipsis">{{ s.title }}</strong><small class="rp-muted rp-ellipsis">{{ [s.artist, s.album].filter(Boolean).join(' · ') }}</small></span>
+            <span v-if="procesado?.preparada(s.key)" class="rk-ok rp-small" title="Ya preparada en este equipo: se canta al momento">Preparada</span>
             <span class="rp-muted rp-small">{{ fmtTime(s.duration) }}</span>
             <button class="rp-btn rp-small" @click="elegir(s)"><i class="rp-i rp-i-add" aria-hidden="true"></i> A la cola</button>
           </li>
@@ -27,6 +28,7 @@
             <img v-if="s.cover" :src="s.cover" alt="" class="rk-cover" loading="lazy" />
             <span v-else class="rk-cover rk-cover-none"><i class="rp-i rp-i-music" aria-hidden="true"></i></span>
             <span class="rk-fila-main"><strong class="rp-ellipsis">{{ s.title }}</strong><small class="rp-muted rp-ellipsis">{{ [s.artist, s.album].filter(Boolean).join(' · ') }}</small></span>
+            <span v-if="procesado?.preparada(s.key)" class="rk-ok rp-small" title="Ya preparada en este equipo: se canta al momento">Preparada</span>
             <span class="rp-muted rp-small">{{ fmtTime(s.duration) }}</span>
             <button class="rp-btn rp-small" @click="elegir(s)"><i class="rp-i rp-i-add" aria-hidden="true"></i> A la cola</button>
           </li>
@@ -67,6 +69,7 @@
               <span class="rp-dl-bar"><i :style="{ width: `${Math.round(estado(t).bar! * 100)}%` }"></i></span>
             </template>
             <span v-else :class="['rk-estado-text', estado(t).clase]" :title="estado(t).title">{{ estado(t).text }}</span>
+            <small v-if="estado(t).motivo" class="rk-motivo" :title="estado(t).motivo">{{ estado(t).motivo }}</small>
             <button v-if="estado(t).reintentar" class="rp-btn rp-small" @click="reintentar(t)">Reintentar</button>
           </span>
           <span class="rk-acciones">
@@ -88,7 +91,7 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { fmtTime, playableSongs, releaseSongs, type Song } from '../lib/library'
+import { fmtTime, oncePerSong, playableSongs, releaseSongs, type Song } from '../lib/library'
 import { useStore } from '../lib/store'
 import { avance } from './procesado'
 import { cancionMesa, pendientes, recordarForma, ultimaForma, useMesa, type CancionMesa, type Forma, type Turno } from './mesa'
@@ -123,7 +126,9 @@ const locales = computed<Song[]>(() => {
   // the same song in this PC's folders and among the downloaded ones (the engine downloads into them): once, from here
   const ya = new Set(propias.map((s) => plano(`${s.artist}|${s.title}`)))
   const nube = (descargadas.value || []).filter((s) => vale(s) && !ya.has(plano(`${s.artist}|${s.title}`)))
-  return [...propias, ...nube].sort((a, b) => Number(!plano(a.title).includes(palabras[0])) - Number(!plano(b.title).includes(palabras[0]))).slice(0, 30)
+  // the same song more than once: the one already prepared stays (it is sung at once)
+  const preparada = (s: Song) => Number(!!procesado?.preparada(s.key))
+  return oncePerSong([...propias, ...nube].sort((a, b) => preparada(b) - preparada(a))).sort((a, b) => Number(!plano(a.title).includes(palabras[0])) - Number(!plano(b.title).includes(palabras[0]))).slice(0, 30)
 })
 const catalogo = ref<Song[]>([])
 const buscando = ref(false)
@@ -185,14 +190,15 @@ function soltar(i: number) {
 // ---- how each one is being prepared ----
 const esperas = computed(() => procesado?.esperas(pendientes(mesa.state.cola).map((c) => ({ clave: c.key, duracion: c.duration || 240 }))) || {})
 const enMinutos = (s: number) => (s < 60 ? 'en menos de un minuto' : `en unos ${Math.round(s / 60)} min`)
-interface Visto { text: string; bar?: number; clase?: string; title?: string; reintentar?: boolean }
+interface Visto { text: string; bar?: number; clase?: string; title?: string; reintentar?: boolean; motivo?: string }
 function estado(t: Turno): Visto {
   if (!procesado?.state.status?.installed) return { text: 'Sin preparar', clase: 'rp-muted', title: 'Hace falta el paquete karaoke (arriba)' }
   const w = procesado.trabajo(t.cancion.key)
   if (!w) return { text: 'En espera', clase: 'rp-muted' }
   switch (w.estado) {
     case 'lista': return { text: 'Lista', clase: 'rk-ok' }
-    case 'error': return { text: 'No se pudo preparar', clase: 'rk-mal', title: w.error || '', reintentar: true }
+    // why, in sight (a song that does not come, a pack that fails…): it says what to do about it
+    case 'error': return { text: 'No se pudo preparar', clase: 'rk-mal', motivo: w.error || '', reintentar: true }
     case 'pendiente': { const s = esperas.value[t.cancion.key]; return { text: s ? `Lista ${enMinutos(s)}` : 'En espera', clase: 'rp-muted' } }
     case 'obteniendo': return { text: 'Trayendo la canción…', bar: avance(w) }
     default: return { text: `Preparando · ${Math.round(avance(w) * 100)} %`, bar: avance(w) }

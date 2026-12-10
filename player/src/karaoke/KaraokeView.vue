@@ -36,6 +36,9 @@
       <span class="rk-mando-acciones">
         <button v-if="escenario.state.cuenta" class="rp-btn rp-primary" @click="escenario.ya()">¡Ya!</button>
         <button v-if="escenario.state.fase === 'fin'" class="rp-btn rp-primary" @click="escenario.ya()">Siguiente</button>
+        <button v-if="escenario.state.fase === 'cantando'" :class="['rp-btn', { 'rp-primary': escenario.state.acabada }]"
+                :title="escenario.state.acabada ? 'Terminar y ver la nota' : 'Terminar aquí: lo que queda cuenta como no cantado'" @click="escenario.terminar()">
+          {{ escenario.state.acabada ? 'Ver la nota' : 'Terminar' }}</button>
         <button v-if="(escenario.state.fase === 'siguiente' || escenario.state.fase === 'cargando') && escenario.state.ronda === 0" class="rp-btn" @click="escenario.saltar()">Pasarla al final</button>
         <label class="rk-mando-vol" title="Volumen"><i class="rp-i rp-i-volume" aria-hidden="true"></i>
           <input type="range" min="0" max="1" step="0.01" :value="escenario.state.volumen" aria-label="Volumen" @change="escenario.volumen(+($event.target as HTMLInputElement).value)" />
@@ -71,13 +74,14 @@
     <CalibrarDialog v-if="calibrando" @cerrar="cerrarCalibrar" />
 
     <nav class="rk-tabs" aria-label="Partes del karaoke">
-      <button v-for="t in TABS" :key="t.key" :class="['rk-tab', { on: tab === t.key }]" :aria-current="tab === t.key ? 'page' : undefined" @click="abrir(t.key)">
+      <button v-for="t in tabs" :key="t.key" :class="['rk-tab', { on: tab === t.key }]" :aria-current="tab === t.key ? 'page' : undefined" @click="abrir(t.key)">
         <i :class="['rp-i', t.icon]" aria-hidden="true"></i> {{ t.nombre }}
         <span v-if="cuenta(t.key)" class="rk-tab-n">{{ cuenta(t.key) }}</span>
       </button>
     </nav>
 
     <ColaKaraoke v-if="tab === 'cola'" />
+    <PreparadasKaraoke v-else-if="tab === 'preparadas'" />
     <ParticipantesKaraoke v-else-if="tab === 'participantes'" />
     <RecordsKaraoke v-else-if="tab === 'records'" />
     <HistoricoKaraoke v-else :quien="quien" />
@@ -94,6 +98,7 @@ import ColaKaraoke from './ColaKaraoke.vue'
 import ParticipantesKaraoke from './ParticipantesKaraoke.vue'
 import HistoricoKaraoke from './HistoricoKaraoke.vue'
 import RecordsKaraoke from './RecordsKaraoke.vue'
+import PreparadasKaraoke from './PreparadasKaraoke.vue'
 import CalibrarDialog from './CalibrarDialog.vue'
 import { retrasoGuardado } from './calibracion'
 import './karaoke.css'
@@ -112,20 +117,24 @@ const procesado = mesa.procesado
 
 const TABS = [
   { key: 'cola', nombre: 'Cola', icon: 'rp-i-queue' },
+  { key: 'preparadas', nombre: 'Preparadas', icon: 'rp-i-check' },
   { key: 'participantes', nombre: 'Participantes', icon: 'rp-i-group' },
   { key: 'historico', nombre: 'Histórico', icon: 'rp-i-history' },
   { key: 'records', nombre: 'Récords', icon: 'rp-i-trophy' }
 ] as const
 type Tab = typeof TABS[number]['key']
+/** the songs prepared only where this computer prepares them */
+const tabs = computed(() => TABS.filter((t) => t.key !== 'preparadas' || !!procesado?.backend.preparadas))
 /** the part open; the history may come for one participant (historico:<id>) */
 const tab = computed<Tab>(() => {
   const t = (props.tab || '').split(':')[0]
-  return (TABS.some((x) => x.key === t) ? t : 'cola') as Tab
+  return (tabs.value.some((x) => x.key === t) ? t : 'cola') as Tab
 })
 const quien = computed(() => (props.tab?.startsWith('historico:') ? props.tab.slice(10) : ''))
 function abrir(t: Tab) { go({ v: 'karaoke', ...(t === 'cola' ? {} : { tab: t }) }, true) }
 function cuenta(t: Tab): number {
-  return t === 'cola' ? mesa.state.cola.length : t === 'participantes' ? mesa.state.participantes.length : 0
+  return t === 'cola' ? mesa.state.cola.length : t === 'participantes' ? mesa.state.participantes.length
+    : t === 'preparadas' ? procesado?.state.preparadas?.length || 0 : 0
 }
 
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`

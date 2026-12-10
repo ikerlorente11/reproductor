@@ -19,6 +19,31 @@ export const CENTRO_VENTANA = 0.032
 /** Quieter than this is not singing (the room, the speakers far off). */
 export const RMS_MIN = 0.01
 
+/** Voice is this much louder than the room (what the microphone hears while nobody sings: the speakers, the sofa…). */
+const SOBRE_SUELO = 1.8
+/** A voice shorter than this (frames of 10 ms) is a stray noise (a knock, a cough, a click), not singing. */
+export const RACHA_MIN = 6
+
+/**
+ * What of the microphone counts as voice: a clear pitch, louder than the room (its level followed as the song goes:
+ * the quiet moments bring it down at once, the rest raise it slowly), and held at least RACHA_MIN frames. A run that
+ * ends shorter is taken back (`tirar`: how many of the last voiced frames to drop).
+ */
+export class Depurador {
+  private suelo = RMS_MIN / 2
+  private racha = 0
+  medir(tono: number, rms: number): { tono: number; tirar: number } {
+    // down at once in the quiet moments; up slowly (a few seconds near it, much more slowly over it: the voice itself)
+    if (rms < this.suelo) this.suelo += (rms - this.suelo) * 0.05
+    else if (rms < this.suelo * 4) this.suelo += (rms - this.suelo) * 0.002
+    else this.suelo *= 1.0005
+    if (!isNaN(tono) && rms >= Math.max(RMS_MIN, this.suelo * SOBRE_SUELO)) { this.racha++; return { tono, tirar: 0 } }
+    const tirar = this.racha > 0 && this.racha < RACHA_MIN ? this.racha : 0
+    this.racha = 0
+    return { tono: NaN, tirar }
+  }
+}
+
 const YIN = `
 const TARGET_RATE = 16000, WIN = 1024, HOP = 160, FMIN = 65, FMAX = 1100, THRESHOLD = 0.15
 class Yin extends AudioWorkletProcessor {
