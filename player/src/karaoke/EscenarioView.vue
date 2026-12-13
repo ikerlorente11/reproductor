@@ -133,7 +133,7 @@
         </li>
       </ol>
       <p class="rke-sub">{{ siguienteTexto }}</p>
-      <div class="rke-acciones"><button class="rke-btn rke-btn-grande" @click="escenario.ya()">Siguiente <template v-if="v.cuenta">({{ v.cuenta }})</template></button></div>
+      <div class="rke-acciones"><button class="rke-btn rke-btn-grande" @click="escenario.ya()">Siguiente</button></div>
     </section>
 
     <section v-else-if="v.fase === 'fin' && v.turno" class="rke-fin">
@@ -344,9 +344,11 @@ function dibujar() {
   g.lineWidth = dpr
   for (let n = min; n <= max; n++) if (n % 12 === 0 || n % 12 === 7) { g.beginPath(); g.moveTo(0, Y(n)); g.lineTo(W, Y(n)); g.stroke() }
 
+  const h = Math.max(6 * dpr, alto * 0.62)
+  dibujarVoz(g, p, t, X, Y, enRango, h, dpr)
+
   // the notes: the bar's outline, filled where it is sung in tune as it goes (gold all of it once it was perfect); those
   // the voice sings with no words (a long «uoooo») faint, to sing them or not
-  const h = Math.max(6 * dpr, alto * 0.62)
   const cantado = escenario.cantado
   const hop = p.hop
   for (let k = 0; k < p.notas.length; k++) {
@@ -426,6 +428,59 @@ function dibujar() {
   g.fillStyle = 'rgba(255,255,255,.85)'
   g.fillRect(x0 - dpr, 0, 2 * dpr, H)
 }
+/**
+ * The singer's voice, where it fell, as pills like the notes': on a note and in tune it is the note that fills (above);
+ * off it (out of tune, or where there is no note), a faint pill at the pitch sung, brought to the note's octave. A pill
+ * is a run of the voice on the same semitone (it does not jump for a wobble under ¾ of one).
+ */
+function dibujarVoz(g: CanvasRenderingContext2D, p: NonNullable<typeof escenario.partitura>, t: number, X: (s: number) => number,
+  Y: (n: number) => number, enRango: (n: number) => number, h: number, dpr: number) {
+  const voz = escenario.voz
+  if (!voz.length) return
+  let seg: { a: number; b: number; fila: number; color: string } | null = null
+  const pintar = () => {
+    if (seg && seg.b - seg.a >= 0.05) {
+      const xa = X(seg.a)
+      const w = Math.max(h, X(seg.b) - xa)
+      g.fillStyle = seg.color
+      redondo(g, xa, Y(seg.fila) - h / 2, w, h, h / 2)
+      g.fill()
+    }
+    seg = null
+  }
+  g.save()
+  g.globalAlpha = 0.42
+  g.filter = `blur(${Math.round(1.5 * dpr)}px)`
+  for (const pt of voz) {
+    if (pt.t < t - ATRAS || pt.t > t) continue
+    if (isNaN(pt.m)) { pintar(); continue }
+    const k = indiceNota(p.notas, pt.t)
+    const nota = k >= 0 ? p.notas[k] : null
+    // in tune on a note that counts: the note fills, nothing to draw here
+    if (nota && !p.opcional[k] && distancia(pt.m, nota.n) <= 100) { pintar(); continue }
+    const objetivo = nota?.n ?? tonoEn(p.tono, p.hop, pt.t)
+    const m = enRango(isNaN(objetivo) ? pt.m : plegar(pt.m, objetivo))
+    if (seg && (Math.abs(m - seg.fila) >= 0.75 || pt.t - seg.b > 0.05)) pintar()
+    if (!seg) seg = { a: pt.t, b: pt.t, fila: Math.round(m), color: colorNota(pt.t) }
+    seg.b = pt.t + p.hop
+  }
+  pintar()
+  g.restore()
+}
+
+/** The index of the note sounding at `t` (-1: none), by binary search. */
+function indiceNota(ns: { a: number; b: number }[], t: number): number {
+  let lo = 0
+  let hi = ns.length - 1
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1
+    if (ns[mid].b < t) lo = mid + 1
+    else if (ns[mid].a > t) hi = mid - 1
+    else return mid
+  }
+  return -1
+}
+
 /** Whether the voice was on note `n` at frame `f` (within a semitone, any octave), allowing it a few frames late or early. */
 function afinadoEn(voz: Float32Array, f: number, n: number): boolean {
   for (let j = f - 3; j <= f + 3; j++) if (j >= 0 && j < voz.length && !isNaN(voz[j]) && distancia(voz[j], n) <= 100) return true

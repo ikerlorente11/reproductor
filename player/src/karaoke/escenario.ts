@@ -11,7 +11,7 @@
 import { inject, markRaw, reactive, watch, type InjectionKey } from 'vue'
 import { MICRO_DEFECTO, lineaEn, rondas, type Linea, type Parte, type Ronda } from './actuacion.ts'
 import { midi, notas, rango, suavizada, type Melodia, type Nota } from './melodia.ts'
-import { CENTRO_VENTANA, Depurador, Micro, RMS_MIN } from './micro.ts'
+import { CENTRO_VENTANA, Depurador, Micro, RMS_MIN, modoMicro } from './micro.ts'
 import type { Desglose, Mesa, Turno } from './mesa.ts'
 import { Marcador, type Nivel, type Resultado } from './puntuacion.ts'
 import type { CancionKaraoke } from './procesado.ts'
@@ -134,8 +134,6 @@ const TEXTO_NIVEL: Record<Nivel, string> = { perfecto: '¡Perfecto!', genial: '�
 
 const CUENTA = 10
 const CUENTA_RONDA = 6
-const APLAUSO = 6
-const APLAUSO_PUNTOS = 14
 /** a note is marked this long after it ends (what the voice takes to arrive) */
 const MARGEN = 0.35
 /** the singer's voice drawn this far back (seconds) */
@@ -408,11 +406,11 @@ export class Escenario {
         if (vivo()) this.acabarRonda()
       }
       if (!vivo()) return
-      // sung: to the history with each one's score; then a moment for the applause (and the results)
+      // sung: to the history with each one's score; the results stay until «Siguiente»
       this.registrar(turno, entera)
       this.state.fase = 'fin'
       this.state.cantan = turno.cantantes
-      await this.cuentaAtras(this.state.puntua ? APLAUSO_PUNTOS : APLAUSO, vivo)
+      await this.esperarYa(vivo)
     }
   }
 
@@ -452,6 +450,15 @@ export class Escenario {
       this.state.preparando = w ? avance(w) : 0
       await new Promise((r) => setTimeout(r, 1000))
     }
+  }
+
+  /** Until ya() (no countdown: the results are looked at for as long as anyone wants). */
+  private esperarYa(vivo: () => boolean): Promise<void> {
+    return new Promise((ok) => {
+      this.state.cuenta = null
+      const mirar = setInterval(() => { if (!vivo()) { clearInterval(mirar); this.siguienteYa = null; ok() } }, 250)
+      this.siguienteYa = () => { clearInterval(mirar); this.siguienteYa = null; ok() }
+    })
   }
 
   /** `segundos` of countdown on `state.cuenta` (ya() ends it). */
@@ -527,7 +534,7 @@ export class Escenario {
         const g = this.grabacion
         const hop = this.partitura?.hop || 0.01
         // what is not voice (the room, a stray noise) does not count, nor does a run too short to be singing
-        const { tono, tirar } = this.depurador.medir(m.f0 > 0 && m.rms >= RMS_MIN ? midi(m.f0) : NaN, m.rms)
+        const { tono, tirar } = this.depurador.medir(m.f0 > 0 && m.rms >= (this.micro?.rmsMin ?? RMS_MIN) ? midi(m.f0) : NaN, m.rms)
         for (let j = this.voz.length - 1, n = tirar; j >= 0 && n > 0; j--) {
           if (isNaN(this.voz[j].m)) continue
           const kj = Math.round(this.voz[j].t / hop)
@@ -539,7 +546,7 @@ export class Escenario {
         const k = Math.round(t / hop)
         if (g && k >= 0 && k < g.length) g[k] = tono
         while (this.voz.length && this.voz[0].t < t - RASTRO) this.voz.shift()
-      })
+      }, undefined, undefined, { modo: modoMicro() })
       this.state.micro = this.micro.nombre
       this.state.sinMicro = false
     } catch (err: any) {
@@ -609,7 +616,7 @@ export class Escenario {
     }
     this.inicio = ctx.currentTime + 0.15
     this.sonando = true
-    this.depurador = new Depurador()
+    this.depurador = new Depurador(this.micro?.rmsMin)
     this.state.acabada = false
     for (const f of this.fuentes) f.start(this.inicio)
     // the last note to sing: once it is over, «Terminar» (or leaving) gives the score without waiting for the song's end

@@ -154,6 +154,8 @@
 
 /* the sound's calibration */
 .rk-calibrado { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -6px 0 0; color: var(--rp-muted); }
+.rk-micro { display: inline-flex; align-items: center; gap: 8px; }
+.rk-micro select { max-width: min(420px, 70vw); }
 .rk-calibrar { max-width: 560px; }
 .rk-calibrar p { line-height: 1.5; }
 .rk-pasos { margin: 0 0 6px; padding-left: 20px; display: grid; gap: 4px; }

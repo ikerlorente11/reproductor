@@ -1,7 +1,7 @@
 // node --experimental-strip-types test/karaoke-letra-micro.test.ts
 import assert from 'node:assert/strict'
 import { conPalabras, finCanto, lineaMostrada, notasConLetra } from '../src/karaoke/letra.ts'
-import { Depurador, RACHA_MIN } from '../src/karaoke/micro.ts'
+import { Depurador, RACHA_MIN, RMS_MIN_LEJOS, esDelPc } from '../src/karaoke/micro.ts'
 import type { Nota } from '../src/karaoke/melodia.ts'
 
 const nota = (a: number, b: number, n = 60): Nota => ({ a, b, n })
@@ -63,6 +63,20 @@ assert.equal(conPalabras({ t: 0, text: 'Hola' }), true)
   for (let i = 0; i < 3000; i++) d.medir(NaN, 0.03)
   assert.ok(isNaN(d.medir(60, 0.035).tono))
   assert.equal(d.medir(60, 0.15).tono, 60)
+}
+
+{
+  // from afar (the computer's own microphone): a fainter voice still counts
+  const d = new Depurador(RMS_MIN_LEJOS)
+  assert.equal(d.medir(60, 0.007).tono, 60)
+  assert.ok(isNaN(new Depurador().medir(60, 0.007).tono))
+}
+{
+  // the computer's own microphone, by its name, or one held close
+  for (const n of ['Matriz de micrófonos (Tecnología Intel® Smart Sound para micrófonos digitales)', 'Predeterminado - Micrófono (Realtek(R) Audio)',
+    'Microphone Array (AMD Audio Device)', 'Micrófono (C920 HD Pro Webcam)', 'Integrated Microphone']) assert.ok(esDelPc(n), n)
+  for (const n of ['Micrófono (USB PnP Sound Device)', 'Auriculares con micrófono (MOMENTUM 4 Hands-Free AG Audio)', 'Micrófono (Yeti Stereo Microphone)',
+    'Micrófono (2- Wireless Microphone RX)', 'Micro']) assert.ok(!esDelPc(n), n)
 }
 
 console.log('karaoke-letra-micro: ok')
