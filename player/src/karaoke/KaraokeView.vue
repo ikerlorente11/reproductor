@@ -66,22 +66,12 @@
     </section>
 
     <p v-if="escenario" class="rk-calibrado rp-small">
-      <i class="rp-i rp-i-volume" aria-hidden="true"></i>
-      <template v-if="calibrado != null">Sonido calibrado: {{ calibrado }} ms.</template>
-      <template v-else>Sonido sin calibrar: la voz puede ir un poco desfasada de lo que se oye.</template>
-      <button class="rp-btn rp-small" @click="calibrando = true">Calibrar el sonido</button>
+      <i class="rp-i rp-i-mic" aria-hidden="true"></i>
+      <template v-if="microAjuste">Micro calibrado ({{ microNombre }}, {{ microAjuste.modo === 'lejos' ? 'a distancia' : 'cerca' }}<template v-if="calibrado != null">, sincronía {{ calibrado }} ms</template>).</template>
+      <template v-else>Micro sin calibrar{{ microNombre ? ` (${microNombre})` : '' }}: calíbralo con tu voz para estar seguro de que te oye bien.</template>
+      <button class="rp-btn rp-small" @click="calibrando = true">Calibrar el micro</button>
     </p>
     <CalibrarDialog v-if="calibrando" @cerrar="cerrarCalibrar" />
-    <p v-if="escenario" class="rk-calibrado rp-small">
-      <i class="rp-i rp-i-mic" aria-hidden="true"></i>
-      <label class="rk-micro">Micro:
-        <select v-model="modo" class="rp-input rp-small" aria-label="Cómo se escucha el micro" @change="guardarModoMicro(modo)">
-          <option value="auto">Automático{{ detectado }}</option>
-          <option value="cerca">De mano o cascos, cerca de la boca</option>
-          <option value="lejos">El del ordenador, a 1 o 2 metros (como en una reunión)</option>
-        </select>
-      </label>
-    </p>
 
     <nav class="rk-tabs" aria-label="Partes del karaoke">
       <button v-for="t in tabs" :key="t.key" :class="['rk-tab', { on: tab === t.key }]" :aria-current="tab === t.key ? 'page' : undefined" @click="abrir(t.key)">
@@ -111,7 +101,7 @@ import RecordsKaraoke from './RecordsKaraoke.vue'
 import PreparadasKaraoke from './PreparadasKaraoke.vue'
 import CalibrarDialog from './CalibrarDialog.vue'
 import { retrasoGuardado } from './calibracion'
-import { esDelPc, guardarModoMicro, modoMicro, type ModoMicro } from './micro'
+import { ajusteDe, nombreMicro } from './micro'
 import './karaoke.css'
 
 const props = defineProps<{ tab?: string }>()
@@ -122,17 +112,17 @@ const escenario = useEscenario()
 const leerCalibrado = () => { const r = retrasoGuardado(); return r ? Math.round(r.s * 1000) : null }
 const calibrado = ref(leerCalibrado())
 const calibrando = ref(false)
-function cerrarCalibrar() { calibrando.value = false; calibrado.value = leerCalibrado() }
-/** how the microphone is listened to (the computer's own, from afar, takes the song out of what it hears) */
-const modo = ref<ModoMicro>(modoMicro())
-/** what «Automático» takes the microphone for now, by its name (none until the browser lets us see it) */
-const detectado = ref('')
+function cerrarCalibrar() { calibrando.value = false; calibrado.value = leerCalibrado(); revisado.value++; detectarMicro() }
+/** the default microphone (its name, once the browser lets us see it) and its calibration */
+const microNombre = ref('')
+/** bumped when the calibration closes (what is kept may have changed) */
+const revisado = ref(0)
+const microAjuste = computed(() => (revisado.value, microNombre.value ? ajusteDe(microNombre.value) : null))
 async function detectarMicro() {
   try {
-    const ds = (await navigator.mediaDevices?.enumerateDevices?.()) || []
-    const ins = ds.filter((d) => d.kind === 'audioinput')
+    const ins = ((await navigator.mediaDevices?.enumerateDevices?.()) || []).filter((d) => d.kind === 'audioinput')
     const d = ins.find((x) => x.deviceId === 'default') || ins[0]
-    if (d?.label) detectado.value = esDelPc(d.label) ? ' (ahora: el del ordenador, a distancia)' : ' (ahora: de mano, cerca)'
+    microNombre.value = d?.label ? nombreMicro(d.label) : ''
   } catch (_) {}
 }
 const FASES: Record<Fase, string> = { cerrado: '', vacia: 'esperando canciones', siguiente: 'siguiente', cargando: 'cargando', cantando: 'cantando', fin: 'aplausos' }

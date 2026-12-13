@@ -154,9 +154,22 @@
 
 /* the sound's calibration */
 .rk-calibrado { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: -6px 0 0; color: var(--rp-muted); }
-.rk-micro { display: inline-flex; align-items: center; gap: 8px; }
-.rk-micro select { max-width: min(420px, 70vw); }
 .rk-calibrar { max-width: 560px; }
+.rk-modos { display: grid; gap: 8px; }
+.rk-modo { display: grid; gap: 2px; text-align: left; padding: 12px 14px; border-radius: 12px; border: 2px solid var(--rp-border, rgba(127,127,127,.3)); background: none;
+  color: inherit; font: inherit; cursor: pointer; }
+.rk-modo small { opacity: .7; }
+.rk-modo.on { border-color: var(--rp-accent, #ff3d8b); background: color-mix(in srgb, var(--rp-accent, #ff3d8b) 10%, transparent); }
+.rk-cal-barra { display: block; height: 8px; border-radius: 999px; background: rgba(127,127,127,.2); overflow: hidden; }
+.rk-cal-barra i { display: block; height: 100%; background: var(--rp-accent, #ff3d8b); transition: width .1s linear; }
+.rk-ta { font-size: 1.3em; font-weight: 800; text-align: center; }
+.rk-vivo { display: flex; align-items: center; gap: 12px; }
+.rk-medidor { position: relative; flex: 1; height: 14px; border-radius: 999px; background: rgba(127,127,127,.2); overflow: hidden; }
+.rk-medidor i { display: block; height: 100%; background: #9a9aa5; border-radius: inherit; }
+.rk-medidor i.voz { background: #2fbf71; }
+.rk-medidor b { position: absolute; top: 0; bottom: 0; width: 2px; background: currentColor; opacity: .6; }
+.rk-nota { min-width: 4.5em; text-align: center; font-weight: 800; font-variant-numeric: tabular-nums; opacity: .4; }
+.rk-nota.on { opacity: 1; color: #2fbf71; }
 .rk-calibrar p { line-height: 1.5; }
 .rk-pasos { margin: 0 0 6px; padding-left: 20px; display: grid; gap: 4px; }
 .rk-midiendo { display: flex; align-items: center; gap: 8px; font-weight: 650; }

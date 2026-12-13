@@ -61,7 +61,7 @@
       </div>
       <p v-if="v.error && v.cuenta != null" class="rke-error">{{ v.error }}</p>
       <p v-if="aBatir" class="rke-reto">{{ aBatir }}</p>
-      <p v-if="v.calibrado == null && v.puntua && v.ronda === 0 && !aBatir" class="rke-consejo">Consejo: calibra el sonido en la Mesa («Calibrar el sonido») para que la voz cuadre con lo que se oye.</p>
+      <p v-if="!v.microAjustado && v.puntua && v.ronda === 0 && !aBatir" class="rke-consejo">Consejo: calibra el micro en la Mesa («Calibrar el micro») para estar seguro de que te oye bien y de que tu voz cuadra con lo que suena.</p>
       <p v-else-if="v.record && v.puntua" class="rke-reto"><i class="rp-i rp-i-trophy" aria-hidden="true"></i> Récord de la canción: <b>{{ fmtPuntos(v.record.puntos) }}</b> · {{ mesa.nombre(v.record.quien) }}</p>
       <div class="rke-acciones">
         <button v-if="v.cuenta" class="rke-btn rke-btn-grande" @click="escenario.ya()"><i class="rp-i rp-i-play" aria-hidden="true"></i> ¡Ya!</button>
@@ -86,6 +86,7 @@
         <p v-if="v.aviso && v.puntua" :key="v.aviso.n" :class="['rke-aviso-vivo', `rke-nivel-${v.aviso.nivel}`]" :style="{ '--rk-c': mesa.color(v.aviso.quien) }">
           {{ v.aviso.texto }}<small v-if="v.cantan.length > 1">{{ mesa.nombre(v.aviso.quien) }}</small>
         </p>
+        <p v-if="v.microMudo" class="rke-mudo"><i class="rp-i rp-i-mic" aria-hidden="true"></i> El micro ({{ v.micro }}) no oye nada: ¿está silenciado?</p>
         <p v-if="v.puntua && rachaDe(cantaAhora) >= 4" class="rke-racha">{{ rachaDe(cantaAhora) }} notas seguidas</p>
       </div>
       <div class="rke-letra" aria-live="off">

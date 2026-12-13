@@ -25,16 +25,34 @@ export const RMS_MIN_LEJOS = 0.005
  * How the microphone is listened to. `cerca`: a microphone in the hand (or a headset), the voice as it is. `lejos`: the
  * computer's own (a laptop's, a webcam's), the singer 1 or 2 m away, as in a meeting: the browser takes out the song it
  * hears from the speakers (echo cancelling) and evens out the level, and only the voice's range is listened to.
- * `auto`: by the microphone's name.
+ * `auto`: as it was calibrated for that microphone, or else by its name.
  */
 export type ModoMicro = 'auto' | 'cerca' | 'lejos'
-const MODO = 'reproductor.karaoke.micro'
-export function modoMicro(): ModoMicro {
-  try { const m = localStorage.getItem(MODO); if (m === 'cerca' || m === 'lejos') return m } catch (_) {}
-  return 'auto'
+
+/** A microphone calibrated with the voice: how it is listened to, how much it is turned up, and from what level (once
+ *  turned up) a sound is voice. Kept for each microphone, by its name. */
+export interface AjusteMicro { modo: 'cerca' | 'lejos'; ganancia: number; umbral: number; fecha: number }
+const AJUSTES = 'reproductor.karaoke.micros'
+/** A microphone's name without what the system adds to the default one («Predeterminado - …», «Default - …»). */
+export function nombreMicro(etiqueta: string): string {
+  return etiqueta.replace(/^(predeterminado|default|comunicaciones|communications)\s*-\s*/i, '').trim()
 }
-export function guardarModoMicro(m: ModoMicro) {
-  try { if (m === 'auto') localStorage.removeItem(MODO); else localStorage.setItem(MODO, m) } catch (_) {}
+function ajustes(): Record<string, AjusteMicro> {
+  try { return JSON.parse(localStorage.getItem(AJUSTES) || '{}') || {} } catch (_) { return {} }
+}
+export function ajusteDe(etiqueta: string): AjusteMicro | null {
+  const a = ajustes()[nombreMicro(etiqueta)]
+  return a && (a.modo === 'cerca' || a.modo === 'lejos') && a.ganancia > 0 && a.umbral > 0 ? a : null
+}
+/** What is kept of every microphone (to know when it changed). */
+export function firmaAjustes(): string {
+  try { return localStorage.getItem(AJUSTES) || '' } catch (_) { return '' }
+}
+export function guardarAjuste(etiqueta: string, a: AjusteMicro | null) {
+  const todos = ajustes()
+  if (a) todos[nombreMicro(etiqueta)] = a
+  else delete todos[nombreMicro(etiqueta)]
+  try { localStorage.setItem(AJUSTES, JSON.stringify(todos)) } catch (_) {}
 }
 
 /** Whether a microphone, by its name, is the computer's own (far from the singer): a laptop's array, a webcam's, the
@@ -157,21 +175,26 @@ export class Micro {
   readonly nombre: string
   /** listened to as the computer's own microphone, from afar */
   readonly lejos: boolean
+  /** calibrated with the voice (its own level and gain), not guessed */
+  readonly ajustado: boolean
+  /** Quieter than this (once turned up) is not singing, with this microphone. */
+  readonly rmsMin: number
 
-  private constructor(stream: MediaStream, nodos: AudioNode[], nombre: string, lejos: boolean) {
+  private constructor(stream: MediaStream, nodos: AudioNode[], nombre: string, lejos: boolean, ajustado: boolean, rmsMin: number) {
     this.stream = stream
     this.nodos = nodos
     this.nombre = nombre
     this.lejos = lejos
+    this.ajustado = ajustado
+    this.rmsMin = rmsMin
   }
 
-  /** Quieter than this is not singing, with this microphone. */
-  get rmsMin(): number { return this.lejos ? RMS_MIN_LEJOS : RMS_MIN }
-
   /** Opens `entrada` (the default microphone if none) on `ctx`'s clock; each measure goes to `fn`, and each sharp sound
-   *  after a silence (a click) to `golpe`, with its time. `modo`: how it is listened to (close if not said: the
-   *  calibration needs the clicks as they are, echo cancelling would take them out). */
-  static async abrir(ctx: AudioContext, fn: (m: Medida) => void, entrada?: MicInput, golpe?: (t: number) => void, o: { modo?: ModoMicro } = {}): Promise<Micro> {
+   *  after a silence (a click) to `golpe`, with its time. `modo`: how it is listened to (close if not said); `auto`
+   *  takes the microphone's calibration. `ganancia`/`umbral` instead of the calibration's (the calibration itself
+   *  listens with no gain and to everything: `umbral` 0). */
+  static async abrir(ctx: AudioContext, fn: (m: Medida) => void, entrada?: MicInput, golpe?: (t: number) => void,
+    o: { modo?: ModoMicro; ganancia?: number; umbral?: number } = {}): Promise<Micro> {
     if (!cargados.has(ctx)) {
       const url = URL.createObjectURL(new Blob([YIN], { type: 'text/javascript' }))
       try { await ctx.audioWorklet.addModule(url) } finally { URL.revokeObjectURL(url) }
@@ -187,27 +210,38 @@ export class Micro {
     const modo = o.modo || 'cerca'
     let lejos = modo === 'lejos'
     let stream = await pedir(lejos)
-    if (modo === 'auto' && esDelPc(stream.getAudioTracks()[0]?.label || '')) {
+    const etiqueta = stream.getAudioTracks()[0]?.label || ''
+    const ajuste = modo === 'auto' ? ajusteDe(etiqueta) : null
+    if (modo === 'auto' && (ajuste ? ajuste.modo === 'lejos' : esDelPc(etiqueta))) {
       stream.getTracks().forEach((t) => t.stop())
       lejos = true
       stream = await pedir(true)
     }
+    // how much it is turned up and from what level it is voice: calibrated, said, or the usual for close or far
+    const ganancia = o.ganancia ?? ajuste?.ganancia ?? (lejos ? 2.5 : 1)
+    const umbral = o.umbral ?? ajuste?.umbral ?? (lejos ? RMS_MIN_LEJOS : RMS_MIN)
     const fuente = ctx.createMediaStreamSource(stream)
     const yin = new AudioWorkletNode(ctx, 'rk-yin', {
       channelCount: 1, channelCountMode: 'explicit',
-      // from afar the voice is quieter and the room's echo blurs it: a lower floor and a looser periodicity
-      processorOptions: lejos ? { silencio: RMS_MIN_LEJOS / 2, umbral: 0.22 } : {}
+      // under half the threshold no pitch is looked for; from afar the room's echo blurs it: a looser periodicity
+      processorOptions: { silencio: Math.max(0.0002, umbral / 2), ...(lejos ? { umbral: 0.22 } : {}) }
     })
     yin.port.onmessage = ({ data }) => { if (data.onset !== undefined) golpe?.(data.onset); else fn(data as Medida) }
     const nodos: AudioNode[] = [fuente, yin]
     let entra: AudioNode = yin
+    if (ganancia !== 1) {
+      // up: a quiet microphone (or the voice 1–2 m off) reaches the level of singing
+      const mas = new GainNode(ctx, { gain: ganancia })
+      mas.connect(entra)
+      nodos.push(mas)
+      entra = mas
+    }
     if (lejos) {
-      // only the voice's range (the hum of a fan and the cymbals out), and up: the voice 1–2 m off is faint
+      // only the voice's range (the hum of a fan and the cymbals out)
       const graves = new BiquadFilterNode(ctx, { type: 'highpass', frequency: 75, Q: 0.7 })
       const agudos = new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 1400, Q: 0.7 })
-      const mas = new GainNode(ctx, { gain: 2.5 })
-      graves.connect(agudos).connect(mas).connect(yin)
-      nodos.push(graves, agudos, mas)
+      graves.connect(agudos).connect(entra)
+      nodos.push(graves, agudos)
       entra = graves
     }
     const canal = entrada?.channel || 0
@@ -222,7 +256,7 @@ export class Micro {
     mudo.gain.value = 0
     yin.connect(mudo).connect(ctx.destination)
     nodos.push(mudo)
-    return new Micro(stream, nodos, stream.getAudioTracks()[0]?.label || 'Micro', lejos)
+    return new Micro(stream, nodos, nombreMicro(stream.getAudioTracks()[0]?.label || '') || 'Micro', lejos, !!ajuste, umbral)
   }
 
   cerrar() {

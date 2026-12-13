@@ -11,7 +11,7 @@
 import { inject, markRaw, reactive, watch, type InjectionKey } from 'vue'
 import { MICRO_DEFECTO, lineaEn, rondas, type Linea, type Parte, type Ronda } from './actuacion.ts'
 import { midi, notas, rango, suavizada, type Melodia, type Nota } from './melodia.ts'
-import { CENTRO_VENTANA, Depurador, Micro, RMS_MIN, modoMicro } from './micro.ts'
+import { CENTRO_VENTANA, Depurador, Micro, RMS_MIN, firmaAjustes } from './micro.ts'
 import type { Desglose, Mesa, Turno } from './mesa.ts'
 import { Marcador, type Nivel, type Resultado } from './puntuacion.ts'
 import type { CancionKaraoke } from './procesado.ts'
@@ -54,6 +54,10 @@ export interface Vista {
   /** the microphone's name, or why there is none */
   micro: string
   sinMicro: boolean
+  /** the microphone opens but hears nothing at all (muted) while singing */
+  microMudo: boolean
+  /** the microphone was calibrated with the voice */
+  microAjustado: boolean
   /** the sound is waiting for a click (a window opened without one cannot play) */
   bloqueado: boolean
   /** it is scored (not for fun, and the song has a melody to score against) */
@@ -162,7 +166,7 @@ export function lineasDe(t: Pick<Turno, 'lineas' | 'texto'>, duracion: number): 
 export class Escenario {
   readonly state: Vista = reactive({
     fase: 'cerrado' as Fase, turno: null, ronda: 0, rondas: 0, cantan: [], cuenta: null, preparando: null, error: '',
-    tiempo: 0, duracion: 0, ...prefs(), micro: '', sinMicro: false, bloqueado: false,
+    tiempo: 0, duracion: 0, ...prefs(), micro: '', sinMicro: false, microMudo: false, microAjustado: false, bloqueado: false,
     puntua: false, marcador: {}, aviso: null, resultados: {}, record: null, sesionDesde: Date.now(),
     ajusteLetra: 0, calibrado: null, acabada: false
   })
@@ -523,12 +527,24 @@ export class Escenario {
     this.state.duracion = duracion
   }
 
+  /** the calibrations the microphone was opened with (calibrated again: it opens again, with the new one) */
+  private firmaMicro = ''
+  /** the last moment the microphone heard anything at all (the audio clock) */
+  private oidoT = 0
+
   private async abrirMicro() {
-    if (this.micro) return
+    if (this.micro && this.firmaMicro === firmaAjustes()) return
+    this.micro?.cerrar()
+    this.micro = null
     const ctx = this.audio()
     try {
+      this.firmaMicro = firmaAjustes()
       this.micro = await Micro.abrir(ctx, (m) => {
         if (this.state.fase !== 'cantando' || !this.sonando) return
+        // nothing at all for a few seconds (not even the room): muted, in the headphones or in Windows
+        if (m.rms > 1e-5 || !this.oidoT) this.oidoT = m.t
+        const mudo = m.t - this.oidoT > 4
+        if (mudo !== this.state.microMudo) this.state.microMudo = mudo
         // the moment of the song the singer sang it: the window's centre, less what the sound takes to come out
         const t = m.t - CENTRO_VENTANA - this.retraso() - this.inicio
         const g = this.grabacion
@@ -546,9 +562,10 @@ export class Escenario {
         const k = Math.round(t / hop)
         if (g && k >= 0 && k < g.length) g[k] = tono
         while (this.voz.length && this.voz[0].t < t - RASTRO) this.voz.shift()
-      }, undefined, undefined, { modo: modoMicro() })
+      }, undefined, undefined, { modo: 'auto' })
       this.state.micro = this.micro.nombre
       this.state.sinMicro = false
+      this.state.microAjustado = this.micro.ajustado
     } catch (err: any) {
       this.state.sinMicro = true
       this.state.micro = err?.name === 'NotAllowedError' ? 'El micro no tiene permiso' : err?.name === 'NotFoundError' ? 'No hay ningún micro' : `Sin micro: ${err?.message || err}`
@@ -616,6 +633,8 @@ export class Escenario {
     }
     this.inicio = ctx.currentTime + 0.15
     this.sonando = true
+    this.oidoT = 0
+    this.state.microMudo = false
     this.depurador = new Depurador(this.micro?.rmsMin)
     this.state.acabada = false
     for (const f of this.fuentes) f.start(this.inicio)
