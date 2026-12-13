@@ -301,6 +301,8 @@ function colorNota(t: number): string {
 const ATRAS = 2.5
 const DELANTE = 5
 let raf = 0
+/** the light of the voice: where it is (MIDI), how bright, and when it was drawn last */
+const bola = { m: NaN, a: 0.3, ms: 0 }
 function dibujar() {
   raf = requestAnimationFrame(dibujar)
   const p = partitura.value
@@ -409,20 +411,31 @@ function dibujar() {
   g.globalAlpha = 1
   g.shadowBlur = 0
 
-  // the singer's voice now: a light on the line of now, at the note it sings (brought to its octave)
+  // the singer's voice now: a light always on the line of now. It glides to the note sung (brought to its octave) and,
+  // while nobody sings (or between two syllables), stays where it was and dims slowly, so it never blinks
   const voz = escenario.voz
-  const ultimo = voz[voz.length - 1]
-  if (ultimo && !isNaN(ultimo.m) && ultimo.t >= t - 0.15) {
-    const objetivo = notaEn(p.notas, ultimo.t, 0.25)?.n ?? tonoEn(p.tono, p.hop, ultimo.t)
-    const m = enRango(isNaN(objetivo) ? ultimo.m : plegar(ultimo.m, objetivo))
-    g.fillStyle = '#ffffff'
-    g.shadowColor = colorLinea(i)
-    g.shadowBlur = 18 * dpr
-    g.beginPath()
-    g.arc(x0, Y(m), Math.max(5 * dpr, h * 0.42), 0, Math.PI * 2)
-    g.fill()
-    g.shadowBlur = 0
+  let destino = NaN
+  for (let j = voz.length - 1; j >= 0 && voz[j].t >= t - 0.25; j--) {
+    if (isNaN(voz[j].m)) continue
+    const objetivo = notaEn(p.notas, voz[j].t, 0.25)?.n ?? tonoEn(p.tono, p.hop, voz[j].t)
+    destino = enRango(isNaN(objetivo) ? voz[j].m : plegar(voz[j].m, objetivo))
+    break
   }
+  const ahoraMs = performance.now()
+  const dt = bola.ms ? Math.min(0.1, (ahoraMs - bola.ms) / 1000) : 0
+  bola.ms = ahoraMs
+  if (isNaN(bola.m)) bola.m = isNaN(destino) ? (min + max) / 2 : destino
+  else if (!isNaN(destino)) bola.m += (destino - bola.m) * (1 - Math.exp(-dt * 16))
+  bola.a += ((isNaN(destino) ? 0.3 : 1) - bola.a) * (1 - Math.exp(-dt * (isNaN(destino) ? 2.5 : 12)))
+  g.globalAlpha = bola.a
+  g.fillStyle = '#ffffff'
+  g.shadowColor = colorLinea(i)
+  g.shadowBlur = 18 * dpr * bola.a
+  g.beginPath()
+  g.arc(x0, Y(Math.max(min, Math.min(max, bola.m))), Math.max(5 * dpr, h * 0.42), 0, Math.PI * 2)
+  g.fill()
+  g.shadowBlur = 0
+  g.globalAlpha = 1
 
   // now
   g.fillStyle = 'rgba(255,255,255,.85)'
@@ -498,7 +511,7 @@ function redondo(g: CanvasRenderingContext2D, x: number, y: number, w: number, h
 
 watch(() => v.fase, (f) => {
   cancelAnimationFrame(raf)
-  if (f === 'cantando') { linea.value = -1; nextTick(() => { raf = requestAnimationFrame(dibujar) }); moverse() }
+  if (f === 'cantando') { linea.value = -1; bola.m = NaN; bola.a = 0.3; bola.ms = 0; nextTick(() => { raf = requestAnimationFrame(dibujar) }); moverse() }
   else quieto.value = false
 }, { immediate: true })
 
