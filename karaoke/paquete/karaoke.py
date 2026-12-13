@@ -28,7 +28,7 @@ import threading
 import time
 from pathlib import Path
 
-VERSION = '0.2.0'
+VERSION = '0.2.1'
 
 
 def _aqui() -> Path:
@@ -173,6 +173,8 @@ def info():
 
 
 def main():
+    # into a pipe Windows would write in its own code page (cp1252): the JSON lines go out in UTF-8, tildes and all
+    sys.stdout.reconfigure(encoding='utf-8')
     sys.path.insert(0, str(_aqui()))
     _seguir_a_la_app()
     args = sys.argv[1:]

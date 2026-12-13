@@ -7,11 +7,20 @@ import numpy as np
 RATE = 44100
 
 
+def _abrir(ruta: Path):
+    """A song opened to read. Its tags are not needed, and they come in any encoding (ID3v1 in Latin-1, lyrics said
+    to be UTF-8 that are not): PyAV up to 18 decodes them strictly unless told otherwise, and one «á» stopped the song."""
+    try:
+        return av.open(str(ruta), metadata_errors='replace')
+    except TypeError:  # PyAV 19 dropped the option: it no longer fails on them
+        return av.open(str(ruta))
+
+
 def leer(ruta: Path, rate: int = RATE, canales: int = 2) -> np.ndarray:
     """A song decoded whole: float32, (channels, samples), at `rate`."""
     layout = 'stereo' if canales == 2 else 'mono'
     partes = []
-    with av.open(str(ruta)) as f:
+    with _abrir(ruta) as f:
         pista = next((s for s in f.streams if s.type == 'audio'), None)
         if pista is None:
             raise ValueError('el archivo no tiene sonido')
