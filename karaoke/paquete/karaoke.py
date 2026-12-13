@@ -28,7 +28,7 @@ import threading
 import time
 from pathlib import Path
 
-VERSION = '0.2.1'
+VERSION = '0.2.2'
 
 
 def _aqui() -> Path:
@@ -104,7 +104,18 @@ def procesar(entrada: Path, carpeta: Path, dispositivo: str):
         if p - ultimo[0] >= 0.02 or p >= 1:
             ultimo[0] = p
             _decir(fase='separando', progreso=round(p, 3))
-    voz, inst = mdx.separar(mezcla, modelo, sesion, progreso)
+    try:
+        voz, inst = mdx.separar(mezcla, modelo, sesion, progreso)
+    except Exception:
+        # DirectML can also fail halfway (a busy integrated GPU: a Vega 8 did, now and then), and then Windows' message,
+        # in its own code page, reaches Python as a UnicodeDecodeError: the song again on the CPU, slower but sure.
+        if donde != 'dml' or dispositivo == 'dml':
+            raise
+        del sesion
+        sesion, donde = mdx.sesion(modelo, 'cpu')
+        ultimo[0] = 0.0
+        _decir(fase='separando', progreso=0, dispositivo=donde)
+        voz, inst = mdx.separar(mezcla, modelo, sesion, progreso)
     tiempos['separar'] = time.perf_counter() - t
 
     t = time.perf_counter()
