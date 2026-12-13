@@ -57,8 +57,10 @@
               <span class="rk-tag rk-tag-modo">{{ NOMBRE_MODO[t.modo] }}</span>
               <span v-for="id in t.cantantes" :key="id" class="rk-pill" :style="{ '--rk-c': mesa.color(id) }">{{ mesa.nombre(id) }}</span>
               <span v-if="!mesa.completo(t)" class="rk-tag rk-tag-mal">Falta quién canta</span>
-              <span v-if="t.voz" class="rk-tag" title="Suena la voz original debajo: la puntuación puede salir distinta">Con voz original</span>
+              <span v-if="t.voz" class="rk-tag rk-tag-voz" title="Suena la voz original debajo: la puntuación puede salir distinta"><i class="rp-i rp-i-mic" aria-hidden="true"></i> Con voz original</span>
               <span v-if="t.diversion" class="rk-tag">Diversión · sin puntos</span>
+              <span v-else :class="['rk-tag', 'rk-tag-nivel', `rk-nivel-${nivelDe(t)}`]" title="Cuánto te ayuda a acercar tu voz a la melodía">Nivel {{ NOMBRE_NIVEL[nivelDe(t)].toLowerCase() }}</span>
+              <EstrellasDificultad v-if="mesa.dificultad(t)" :dificultad="mesa.dificultad(t)!" />
               <span v-if="t.letra === 'no'" class="rk-tag rk-tag-mal" title="Se puede cantar, pero en pantalla no saldrá la letra">Sin letra</span>
               <span v-else-if="t.letra === 'texto'" class="rk-tag rk-tag-ojo" title="Saldrá la letra entera, no línea a línea">Letra sin sincronizar</span>
             </span>
@@ -94,7 +96,8 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fmtTime, oncePerSong, playableSongs, releaseSongs, type Song } from '../lib/library'
 import { useStore } from '../lib/store'
 import { avance } from './procesado'
-import { cancionMesa, pendientes, recordarForma, ultimaForma, useMesa, type CancionMesa, type Forma, type Turno } from './mesa'
+import { cancionMesa, nivelDe, NOMBRE_NIVEL, pendientes, recordarForma, ultimaForma, useMesa, type CancionMesa, type Forma, type Turno } from './mesa'
+import EstrellasDificultad from './EstrellasDificultad.vue'
 import FormaDialog from './FormaDialog.vue'
 
 const { api, server, pocket, device, files, notify } = useStore()

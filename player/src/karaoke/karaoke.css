@@ -176,3 +176,11 @@
 .rk-ok-texto { color: var(--rp-accent-2); font-weight: 650; }
 .rk-preparadas-resumen { margin: 4px 0 10px; }
 .rk-preparadas-filtro { margin-bottom: 10px; }
+
+/* in the queue, what changes how it is sung stands out: the original voice under it, and the level's help */
+.rk-tag-voz, .rk-tag-nivel { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; font-size: 12px; font-weight: 750; }
+.rk-tag-voz { background: #2f7bff; color: #fff; }
+.rk-tag-voz .rp-i { font-size: 12px; }
+.rk-tag-nivel { color: #fff; }
+.rk-nivel-facil { background: #1fa774; } .rk-nivel-normal { background: #3f86e0; } .rk-nivel-dificil { background: #e07a1f; } .rk-nivel-experto { background: #d6304f; }
+.rk-forma-dif { margin-left: 8px; vertical-align: 1px; }

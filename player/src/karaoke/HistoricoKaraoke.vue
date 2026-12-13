@@ -22,6 +22,7 @@
             <span v-if="a.estado === 'cancelada'" class="rk-tag rk-tag-mal">Cancelada</span>
             <span v-if="a.voz" class="rk-tag">Con voz original</span>
             <span v-if="a.diversion" class="rk-tag">Diversión</span>
+            <span v-else-if="a.nivel" class="rk-tag">Nivel {{ NOMBRE_NIVEL[a.nivel].toLowerCase() }}</span>
           </span>
         </span>
         <span class="rk-resultado">
@@ -46,7 +47,7 @@
 import { computed, ref } from 'vue'
 import { ask } from '../lib/ask'
 import { useStore } from '../lib/store'
-import { fmtPuntos, ganador, useMesa, type Actuacion, type Forma } from './mesa'
+import { fmtPuntos, ganador, NOMBRE_NIVEL, useMesa, type Actuacion, type Forma } from './mesa'
 import FormaDialog from './FormaDialog.vue'
 
 const props = defineProps<{ quien?: string }>()

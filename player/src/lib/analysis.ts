@@ -62,6 +62,35 @@ async function write(key: string, a: Analysis) {
 /** What is known of a song right now (without waiting): its measure if it was read or made in this run. */
 export function analysisOf(key: string): Analysis | null { return memory.get(key) || null }
 
+/** Every song measured before, into memory at once (when the app opens): a song measured another day starts at its
+ *  loudness, not at its own and then corrected. */
+export async function loadAnalyses(): Promise<void> {
+  const d = await open()
+  if (!d) return
+  await new Promise<void>((resolve) => {
+    try {
+      const req = d.transaction(STORE, 'readonly').objectStore(STORE).openCursor()
+      req.onsuccess = () => {
+        const c = req.result
+        if (!c) { resolve(); return }
+        const v = c.value
+        if (v && v.v === VERSION && !memory.has(String(c.key))) memory.set(String(c.key), v.a)
+        c.continue()
+      }
+      req.onerror = () => resolve()
+    } catch (_) { resolve() }
+  })
+}
+
+/** How loud the songs measured are, typically (the median, LUFS): what a song not measured yet is guessed at. */
+export function typicalLufs(): number | null {
+  const all: number[] = []
+  for (const a of memory.values()) if (a.lufs !== null) all.push(a.lufs)
+  if (all.length < 3) return null
+  all.sort((x, y) => x - y)
+  return all[all.length >> 1]
+}
+
 /** Its measure: kept, or made now (null: it could not be measured, or is too long). One song at a time. */
 export function analyze(key: string, url: string, duration = 0): Promise<Analysis | null> {
   const known = memory.get(key)

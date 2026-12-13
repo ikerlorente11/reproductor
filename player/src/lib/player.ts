@@ -9,7 +9,7 @@ import { computed, reactive, watch } from 'vue'
 import { queueFrom, shuffled, type Song } from './library.ts'
 import { mine, recordPlay, type PlaySource } from './mine.ts'
 import { logEvent, logListen, type ListenEnd } from './diary.ts'
-import { analysisOf, analyze } from './analysis.ts'
+import { analysisOf, analyze, loadAnalyses, typicalLufs } from './analysis.ts'
 import { activeBands, BANDS, eq, setOutput as setEqOutput } from './eq.ts'
 import { quality, QUALITIES } from './quality.ts'
 
@@ -94,7 +94,7 @@ export interface AudioOutput {
   /** faster or slower (1: as it is), the pitch kept */
   setRate?(rate: number): void
   /** the current song's gain (dB) changed (it was measured while it played, or normalising was switched) */
-  setGain?(db: number): void
+  setGain?(db: number, smooth?: boolean): void
   /** the equaliser: a gain (dB) for each of eq.ts's BANDS; null: off */
   setEq?(bands: number[] | null): void
   /** raised beyond its maximum (dB, 0: not), held by a limiter so it does not distort */
@@ -188,11 +188,12 @@ export function htmlOutput(): AudioOutput {
   const empty = (x: HTMLAudioElement) => { x.pause(); x.removeAttribute('src'); x.load() }
   const durationOf = (x: HTMLAudioElement) => (isFinite(x.duration) ? x.duration : 0)
   /** a song's gain on its element: in the circuit, its gain node (smoothly); outside it, the volume (it can only lower) */
-  function gainOn(x: HTMLAudioElement, db = 0) {
+  function gainOn(x: HTMLAudioElement, db = 0, smooth = false) {
     const linear = Math.pow(10, (db || 0) / 20)
     level.set(x, linear)
     const g = gains.get(x)
-    if (g && ctx) g.gain.setTargetAtTime(linear, ctx.currentTime, 0.08)
+    // a song measured while it plays goes to its level over a couple of seconds, not in a jump
+    if (g && ctx) g.gain.setTargetAtTime(linear, ctx.currentTime, smooth ? 0.7 : 0.08)
     x.volume = g ? volume : Math.min(1, volume * linear)
   }
   /** the events of the one that sounds; the spare's (its loading) are not the player's business */
@@ -287,7 +288,7 @@ export function htmlOutput(): AudioOutput {
       for (const x of [a, spare, bare]) x.volume = gains.has(x) ? v : Math.min(1, v * (level.get(x) ?? 1))
     },
     setRate(r) { for (const x of [a, spare, bare]) { x.defaultPlaybackRate = r; x.playbackRate = r; x.preservesPitch = true } },
-    setGain(db) { gainOn(a, db) },
+    setGain(db, smooth) { gainOn(a, db, smooth) },
     setEq(bands) {
       if (!ctx) return
       filters.forEach((f, i) => f.gain.setTargetAtTime(bands?.[i] || 0, ctx!.currentTime, 0.05))
@@ -610,6 +611,8 @@ export const sound = reactive({
   sink: ''
 })
 try { Object.assign(sound, JSON.parse(localStorage.getItem(SOUND) || '{}')) } catch (_) {}
+// every song measured before, ready before the first one plays
+loadAnalyses().catch(() => {})
 watch(sound, () => {
   try { localStorage.setItem(SOUND, JSON.stringify(sound)) } catch (_) {}
   soundChanged()
@@ -640,8 +643,13 @@ function sameRecord(a?: Song, b?: Song): boolean {
 function soundOf(i: number): { gain: number; start: number; end: number } {
   const song = state.queue[i]
   const a = song && analysisOf(song.key)
-  if (!a) return { gain: 0, start: 0, end: 0 }
-  const gain = sound.normalize && a.lufs !== null ? Math.round(Math.max(MAX_CUT, Math.min(MAX_BOOST, TARGET - a.lufs)) * 10) / 10 : 0
+  const toTarget = (lufs: number) => Math.round(Math.max(MAX_CUT, Math.min(MAX_BOOST, TARGET - lufs)) * 10) / 10
+  if (!a) {
+    // not measured yet: as loud as the songs measured usually are (corrected smoothly once it is measured)
+    const typical = sound.normalize ? typicalLufs() : null
+    return { gain: typical !== null ? toTarget(typical) : 0, start: 0, end: 0 }
+  }
+  const gain = sound.normalize && a.lufs !== null ? toTarget(a.lufs) : 0
   const start = sound.trim && a.start >= 0.2 && !sameRecord(state.queue[i - 1], song) ? Math.round(a.start * 100) / 100 : 0
   const end = sound.trim && a.duration - a.end >= 0.5 && !sameRecord(song, state.queue[i + 1]) ? Math.round(a.end * 100) / 100 : 0
   return { gain, start, end }
@@ -655,18 +663,21 @@ async function measureCurrent(i: number, url: string, mine: number) {
   await analyze(song.key, url, song.duration)
   if (mine !== seq || !audio) return
   const x = soundOf(i)
-  audio.setGain?.(x.gain)
+  audio.setGain?.(x.gain, true)
   if (x.start && audio.currentTime < x.start && audio.currentTime < 3) audio.seek(x.start)
 }
-/** The next song is measured while this one plays (its URL asked for it, and given back). */
+/** The next songs are measured while this one plays (each URL asked for it, and given back), one after another: when
+ *  they come they start at their loudness, with no correction. */
 async function measureAhead(mine: number) {
-  const i = state.index < state.queue.length - 1 ? state.index + 1 : -1
-  const song = state.queue[i]
-  if (!song || !resolver || analysisOf(song.key) || mine !== seq) return
-  try {
-    const r = await resolver(song)
-    try { await analyze(song.key, r.url, song.duration) } finally { r.release?.() }
-  } catch (_) {}
+  for (let k = 1; k <= 2; k++) {
+    const song = state.queue[state.index + k]
+    if (!song || !resolver || mine !== seq) return
+    if (analysisOf(song.key)) continue
+    try {
+      const r = await resolver(song)
+      try { await analyze(song.key, r.url, song.duration) } finally { r.release?.() }
+    } catch (_) {}
+  }
 }
 /** A continuous output's window: the songs coming next are measured (a few, one after another); each one measured,
  *  the window is sent again with it. */

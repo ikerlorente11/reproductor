@@ -157,3 +157,6 @@
   .rke-sesion { padding: 6px 12px; gap: 2px; }
   .rke-resultados { padding-top: 1vh; }
 }
+
+/* the level it is sung at */
+.rke-nivel-res { font-size: .6em; font-weight: 700; opacity: .7; }

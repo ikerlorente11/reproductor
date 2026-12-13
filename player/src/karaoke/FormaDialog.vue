@@ -48,6 +48,15 @@
         <p v-if="forma.voz && !forma.diversion" class="rk-aviso rp-small">El micro oye también la voz original: la puntuación puede salir distinta.</p>
       </fieldset>
 
+      <fieldset v-if="!forma.diversion" class="rk-fs">
+        <legend>Nivel
+          <EstrellasDificultad v-if="dificultad" :dificultad="dificultad" class="rk-forma-dif" /></legend>
+        <div class="rp-chips">
+          <button v-for="n in NIVELES" :key="n.nivel" type="button" :class="['rp-chip', { on: forma.nivel === n.nivel }]" :title="n.texto" @click="forma.nivel = n.nivel">{{ n.nombre }}</button>
+        </div>
+        <p class="rp-muted rp-small">{{ NIVELES.find((n) => n.nivel === forma.nivel)?.texto }}</p>
+      </fieldset>
+
       <label class="rp-toggle">
         <span class="rp-toggle-text"><strong>Modo diversión</strong><small class="rp-muted">Se canta sin puntuación.</small></span>
         <input v-model="forma.diversion" class="rp-switch-input" type="checkbox" role="switch" />
@@ -64,7 +73,8 @@
 
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { CANTANTES, useMesa, type CancionMesa, type Forma, type Modo } from './mesa'
+import { CANTANTES, NIVELES, nivelDe, useMesa, type CancionMesa, type Forma, type Modo } from './mesa'
+import EstrellasDificultad from './EstrellasDificultad.vue'
 
 const props = defineProps<{ cancion: CancionMesa; inicial: Forma; titulo: string; boton: string }>()
 const emit = defineEmits<{ listo: [forma: Forma]; cerrar: [] }>()
@@ -76,8 +86,10 @@ const MODOS: { modo: Modo; nombre: string; texto: string; icon: string }[] = [
   { modo: 'dueto', nombre: 'Dueto', texto: 'Dos se reparten la canción', icon: 'rp-i-group' }
 ]
 const conocidos = new Set(mesa.state.participantes.map((p) => p.id))
-const forma = reactive<Forma>({ ...props.inicial, cantantes: props.inicial.cantantes.filter((id) => conocidos.has(id)).slice(0, CANTANTES[props.inicial.modo]) })
+const forma = reactive<Forma>({ ...props.inicial, nivel: nivelDe(props.inicial), cantantes: props.inicial.cantantes.filter((id) => conocidos.has(id)).slice(0, CANTANTES[props.inicial.modo]) })
 const nuevo = ref('')
+/** how hard the song is, if it was measured (once prepared) */
+const dificultad = computed(() => mesa.dificultadGuardada(props.cancion.key))
 
 const inicial = (n: string) => n.trim().charAt(0).toUpperCase()
 const orden = (id: string) => forma.cantantes.indexOf(id) + 1
@@ -106,6 +118,6 @@ const falta = computed(() => {
 })
 function listo() {
   if (falta.value) return
-  emit('listo', { modo: forma.modo, cantantes: [...forma.cantantes], voz: forma.voz, diversion: forma.diversion })
+  emit('listo', { modo: forma.modo, cantantes: [...forma.cantantes], voz: forma.voz, diversion: forma.diversion, nivel: forma.nivel })
 }
 </script>

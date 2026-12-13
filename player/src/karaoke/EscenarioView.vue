@@ -49,6 +49,8 @@
             <span class="rke-etq">{{ NOMBRE_MODO[v.turno.modo] }}</span>
             <span v-if="v.turno.voz" class="rke-etq">Con la voz original</span>
             <span v-if="v.turno.diversion" class="rke-etq">Por diversión</span>
+            <span v-else class="rke-etq">Nivel {{ NOMBRE_NIVEL[nivelDe(v.turno)].toLowerCase() }}</span>
+            <span v-if="dificultad" class="rke-etq"><EstrellasDificultad :dificultad="dificultad" suelta /></span>
             <span v-if="v.turno.letra === 'no'" class="rke-etq rke-etq-ojo">Sin letra</span>
           </span>
         </span>
@@ -104,7 +106,7 @@
     <!-- sung -->
     <section v-else-if="v.fase === 'fin' && v.turno && hayResultados" class="rke-resultados">
       <p class="rke-kicker">{{ titularResultado }}</p>
-      <p class="rke-canta">«{{ v.turno.cancion.title }}»</p>
+      <p class="rke-canta">«{{ v.turno.cancion.title }}» <small class="rke-nivel-res">· nivel {{ NOMBRE_NIVEL[nivelDe(v.turno)].toLowerCase() }}</small></p>
       <div class="rke-tarjetas-res">
         <article v-for="id in v.cantan" :key="id" :class="['rke-res', { 'rke-res-gana': ganadorFin === id }]" :style="{ '--rk-c': mesa.color(id) }">
           <span v-if="ganadorFin === id" class="rke-copa" aria-label="Gana"><i class="rp-i rp-i-trophy" aria-hidden="true"></i></span>
@@ -185,7 +187,8 @@ import { finCanto, lineaMostrada, rellenoLinea } from './letra'
 import { notaEn, plegar, tonoEn } from './melodia'
 import { distancia } from './puntuacion'
 import type { Escenario } from './escenario'
-import { fmtPuntos, ganador, marcadorSesion } from './mesa'
+import { fmtPuntos, ganador, marcadorSesion, nivelDe, NOMBRE_NIVEL } from './mesa'
+import EstrellasDificultad from './EstrellasDificultad.vue'
 import './escenario.css'
 
 const props = defineProps<{
@@ -200,6 +203,8 @@ const mesa = escenario.mesa
 const v = escenario.state
 const NOMBRE_MODO = { solo: 'Solo', duelo: 'Duelo', dueto: 'Dueto' }
 const viendoCola = ref(false)
+/** how hard the song is to sing, once measured */
+const dificultad = computed(() => (v.turno ? mesa.dificultadGuardada(v.turno.cancion.key) : null))
 
 const fmtAjuste = (s: number) => `${s > 0 ? '+' : '−'}${Math.abs(s).toFixed(1).replace('.', ',')} s`
 const inicial = (id: string) => (mesa.nombre(id).trim()[0] || '?').toUpperCase()

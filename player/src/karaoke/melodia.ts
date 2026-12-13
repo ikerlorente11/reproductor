@@ -13,7 +13,7 @@ export interface Nota { a: number; b: number; n: number }
 export const midi = (f: number) => (f > 0 ? 69 + 12 * Math.log2(f / 440) : NaN)
 
 /** The shortest note drawn (shorter ones are slides and leftovers of the separation). */
-const NOTA_MIN = 0.09
+const NOTA_MIN = 0.06
 /** frames of the median: vibrato and slides do not split a note */
 const VENTANA = 3
 
@@ -26,24 +26,53 @@ export function suavizada(m: Melodia): number[] {
   })
 }
 
-/** The notes of the melody: each run of frames on the same semitone, at least NOTA_MIN long. */
+/** a note goes on while the voice stays this close (semitones) to it: vibrato, a wobble or a note sung a bit flat do
+ *  not split it, a step to the next semitone does. Cut exactly at each semitone, about half of the voice was left in
+ *  leftovers too short to draw (bars on 26–41 % of the singing; so, 57–62 %, of the 61–77 % with a clear voice) */
+const TOLERANCIA = 0.8
+/** a gap this short (frames) inside a note does not end it (a consonant, the pitch lost a moment) */
+const HUECO = 6
+
+/**
+ * The notes of the melody: each run of the voice that stays near the same pitch (within TOLERANCIA of its running mean,
+ * across gaps of up to HUECO frames), at least NOTA_MIN long; its semitone, the median of its frames.
+ */
 export function notas(m: Melodia): Nota[] {
   const hop = m.hop || 0.01
   const s = suavizada(m)
   const out: Nota[] = []
   const minimo = Math.round(NOTA_MIN / hop)
   let a = -1
-  let n = 0
-  const cierra = (i: number) => { if (a >= 0 && i - a >= minimo) out.push({ a: a * hop, b: i * hop, n }); a = -1 }
-  for (let i = 0; i < s.length; i++) {
-    const q = isNaN(s[i]) ? NaN : Math.round(s[i])
-    if (isNaN(q)) { cierra(i); continue }
-    if (a >= 0 && q === n) continue
-    cierra(i)
-    a = i
-    n = q
+  let vals: number[] = []
+  let media = 0
+  let hueco = 0
+  const cierra = (fin: number) => {
+    if (a >= 0 && fin - a >= minimo) {
+      const o = [...vals].sort((x, y) => x - y)
+      out.push({ a: a * hop, b: fin * hop, n: Math.round(o[o.length >> 1]) })
+    }
+    a = -1
+    vals = []
+    hueco = 0
   }
-  cierra(s.length)
+  for (let i = 0; i < s.length; i++) {
+    const v = s[i]
+    if (isNaN(v)) {
+      if (a >= 0 && ++hueco > HUECO) cierra(i - hueco + 1)
+      continue
+    }
+    if (a >= 0 && Math.abs(v - media) <= TOLERANCIA) {
+      vals.push(v)
+      media += (v - media) / vals.length
+      hueco = 0
+      continue
+    }
+    if (a >= 0) cierra(i - hueco)
+    a = i
+    vals = [v]
+    media = v
+  }
+  if (a >= 0) cierra(s.length - hueco)
   return out
 }
 

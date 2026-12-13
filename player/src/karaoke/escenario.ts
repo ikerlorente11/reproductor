@@ -13,6 +13,7 @@ import { MICRO_DEFECTO, lineaEn, rondas, type Linea, type Parte, type Ronda } fr
 import { midi, notas, rango, suavizada, type Melodia, type Nota } from './melodia.ts'
 import { CENTRO_VENTANA, Depurador, Micro, RMS_MIN, firmaAjustes } from './micro.ts'
 import type { Desglose, Mesa, Turno } from './mesa.ts'
+import { AYUDA, ayudar, nivelDe } from './mesa.ts'
 import { Marcador, type Nivel, type Resultado } from './puntuacion.ts'
 import type { CancionKaraoke } from './procesado.ts'
 import { avance } from './procesado.ts'
@@ -368,6 +369,7 @@ export class Escenario {
       this.state.marcador = {}
       this.state.aviso = null
       this.state.puntua = !turno.diversion
+      this.ayuda = AYUDA[nivelDe(turno)]
       const cal = retrasoGuardado()
       this.state.calibrado = cal ? Math.round(cal.s * 1000) : null
       const r = this.mesa.records()[turno.cancion.key]
@@ -502,8 +504,11 @@ export class Escenario {
     const [inst, voz, mel] = await Promise.all([
       leer(c.instrumental),
       turno.voz ? leer(c.voz) : Promise.resolve(null),
-      fetch(c.melodia).then((r) => (r.ok ? r.json() as Promise<Melodia> : { hop: 0.01, f0: [] }))
+      fetch(c.melodia).then((r) => (r.ok ? r.json() as Promise<Melodia> : { hop: 0.01, f0: [] })),
+      // its lyrics, if they are not known yet (queued a moment ago, or the search failed): asked and waited for
+      this.mesa.letraLista(turno.id)
     ])
+    if (this.state.turno?.id === turno.id) Object.assign(this.state.turno, { letra: turno.letra })
     const ns = notas(mel)
     const calidad = new Float32Array(ns.length).fill(NaN)
     const duracion = inst.duration
@@ -550,7 +555,10 @@ export class Escenario {
         const g = this.grabacion
         const hop = this.partitura?.hop || 0.01
         // what is not voice (the room, a stray noise) does not count, nor does a run too short to be singing
-        const { tono, tirar } = this.depurador.medir(m.f0 > 0 && m.rms >= (this.micro?.rmsMin ?? RMS_MIN) ? midi(m.f0) : NaN, m.rms)
+        const medido = this.depurador.medir(m.f0 > 0 && m.rms >= (this.micro?.rmsMin ?? RMS_MIN) ? midi(m.f0) : NaN, m.rms)
+        const tirar = medido.tirar
+        // the level's help: the voice drawn toward the note it should sing (drawn and scored so)
+        const tono = this.ayudar(medido.tono, t)
         for (let j = this.voz.length - 1, n = tirar; j >= 0 && n > 0; j--) {
           if (isNaN(this.voz[j].m)) continue
           const kj = Math.round(this.voz[j].t / hop)
@@ -570,6 +578,14 @@ export class Escenario {
       this.state.sinMicro = true
       this.state.micro = err?.name === 'NotAllowedError' ? 'El micro no tiene permiso' : err?.name === 'NotFoundError' ? 'No hay ningún micro' : `Sin micro: ${err?.message || err}`
     }
+  }
+
+  /** the help of the level the song is sung at */
+  private ayuda = AYUDA.experto
+  /** The voice `tono` (MIDI) at second `t` of the song, helped by the level: if it is near the note it should sing (in
+   *  any octave, a bit early or late too), part of the way to it. The octave sung is kept (it does not count). */
+  private ayudar(tono: number, t: number): number {
+    return this.partitura ? ayudar(tono, t, this.partitura.notas, this.ayuda) : tono
   }
 
   /** the round trip calibrated (s), if it was */

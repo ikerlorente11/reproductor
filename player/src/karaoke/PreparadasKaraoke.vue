@@ -23,6 +23,7 @@
             <small class="rp-muted rp-ellipsis">{{ [p.cancion?.artist, cuando(p.usado)].filter(Boolean).join(' · ') }}</small>
             <span class="rk-tags">
               <span v-if="enCola.has(p.clave)" class="rk-tag">En la cola</span>
+              <EstrellasDificultad v-if="dificultadDe(p)" :dificultad="dificultadDe(p)!" />
               <span v-if="!p.cancion" class="rk-tag rk-tag-ojo" title="Se preparó antes de que se guardaran sus datos: búscala arriba, en la Cola, para añadirla">Sin datos</span>
             </span>
           </span>
@@ -48,10 +49,16 @@ import { fmtTime, releaseSongs } from '../lib/library'
 import { deviceKey } from '../lib/device'
 import { useStore } from '../lib/store'
 import { cancionMesa, recordarForma, ultimaForma, useMesa, type CancionMesa, type Forma } from './mesa'
+import type { Dificultad } from './dificultad'
+import EstrellasDificultad from './EstrellasDificultad.vue'
 import FormaDialog from './FormaDialog.vue'
 
 const { api, server, pocket, notify, device } = useStore()
 const mesa = useMesa()
+/** how hard it is: measured with its lyrics once it was in the queue; if not, from its melody alone */
+function dificultadDe(p: { clave: string; cancion?: CancionMesa | null }): Dificultad | null {
+  return mesa.dificultadGuardada(p.clave) || (p.cancion ? mesa.dificultad({ cancion: p.cancion, letra: 'no', lineas: null }, true) : null)
+}
 const procesado = mesa.procesado
 const q = ref('')
 const plano = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()

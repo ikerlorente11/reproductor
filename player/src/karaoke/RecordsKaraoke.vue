@@ -30,7 +30,7 @@
         </li>
       </ul>
     </template>
-    <FormaDialog v-if="retando" :cancion="retando.cancion" :inicial="{ modo: 'solo', cantantes: [], voz: false, diversion: false }" titulo="Batir el récord"
+    <FormaDialog v-if="retando" :cancion="retando.cancion" :inicial="{ modo: 'solo', cantantes: [], voz: false, diversion: false, nivel: ultimaForma().nivel }" titulo="Batir el récord"
                  boton="Añadir a la cola" @listo="anadir" @cerrar="retando = null" />
   </section>
 </template>
@@ -38,7 +38,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useStore } from '../lib/store'
-import { fmtPuntos, marcas, useMesa, type CancionMesa, type Forma } from './mesa'
+import { fmtPuntos, marcas, ultimaForma, useMesa, type CancionMesa, type Forma } from './mesa'
 import FormaDialog from './FormaDialog.vue'
 
 const { notify } = useStore()

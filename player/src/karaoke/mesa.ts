@@ -7,6 +7,8 @@ import { inject, reactive, watch, type InjectionKey } from 'vue'
 import type { Song } from '../lib/library.ts'
 import type { KaraokeProcesado, Pedido } from './procesado.ts'
 import type { Linea } from './actuacion.ts'
+import { dificultadDe, type Dificultad } from './dificultad.ts'
+import { notaEn, notas, plegar, type Nota } from './melodia.ts'
 
 /** solo: one sings; duelo: two sing the whole song, each a round, and the best wins; dueto: the song shared out */
 export type Modo = 'solo' | 'duelo' | 'dueto'
@@ -33,7 +35,42 @@ export interface Forma {
   voz: boolean
   /** for fun: no score */
   diversion: boolean
+  /** how much the voice is helped to the melody (none: «normal»; kept songs from before: none, as they were sung) */
+  nivel?: Nivel
 }
+
+/**
+ * How much the singer is helped: the voice is drawn toward the note it should sing, if it is near it (also a bit early
+ * or late). `experto`: the voice as it is.
+ */
+export type Nivel = 'facil' | 'normal' | 'dificil' | 'experto'
+export const NIVELES: { nivel: Nivel; nombre: string; texto: string }[] = [
+  { nivel: 'facil', nombre: 'Fácil', texto: 'Mucha ayuda: tu voz se acerca bastante a la melodía' },
+  { nivel: 'normal', nombre: 'Normal', texto: 'Algo de ayuda' },
+  { nivel: 'dificil', nombre: 'Difícil', texto: 'Poca ayuda' },
+  { nivel: 'experto', nombre: 'Experto', texto: 'Sin ayudas: tu voz tal cual' }
+]
+export const NOMBRE_NIVEL: Record<Nivel, string> = { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil', experto: 'Experto' }
+/** The help of each level: how far (semitones) the voice is drawn from, how much of the way (0–1), and how early or late
+ *  (seconds) a note still counts. */
+export const AYUDA: Record<Nivel, { hasta: number; fuerza: number; margen: number }> = {
+  facil: { hasta: 4, fuerza: 0.8, margen: 0.2 },
+  normal: { hasta: 3, fuerza: 0.5, margen: 0.12 },
+  dificil: { hasta: 2, fuerza: 0.25, margen: 0.06 },
+  experto: { hasta: 0, fuerza: 0, margen: 0 }
+}
+/** The voice `tono` (MIDI) at second `t`, helped as `a` says: if it is near the note it should sing (in any octave, a
+ *  bit early or late too), part of the way to it. The octave sung is kept (it does not count). */
+export function ayudar(tono: number, t: number, ns: Nota[], a: { hasta: number; fuerza: number; margen: number }): number {
+  if (isNaN(tono) || !a.fuerza) return tono
+  const nota = notaEn(ns, t, a.margen)
+  if (!nota) return tono
+  const d = nota.n - plegar(tono, nota.n)
+  return Math.abs(d) > a.hasta ? tono : tono + d * a.fuerza
+}
+
+/** The level a song is sung at: songs queued before levels existed, as they were (with no help). */
+export const nivelDe = (f: Pick<Forma, 'nivel'>): Nivel => f.nivel || 'experto'
 
 /** A song of the queue. */
 export interface Turno extends Forma {
@@ -93,6 +130,17 @@ export const MAXIMO = 10000
 /** How many singers each way takes. */
 export const CANTANTES: Record<Modo, number> = { solo: 1, duelo: 2, dueto: 2 }
 const HISTORICO_MAX = 2000
+
+/** Whether a song's lyrics are known (found, or known there are none). */
+export const letraSabida = (t: Pick<Turno, 'letra' | 'lineas' | 'texto'>) => !!t.letra && (t.letra === 'no' || t.lineas !== undefined || t.texto !== undefined)
+
+const DIFICULTADES = 'reproductor.karaoke.dificultad.2'
+function dificultadesGuardadas(): Record<string, Dificultad | null> {
+  try { return JSON.parse(localStorage.getItem(DIFICULTADES) || '{}') || {} } catch (_) { return {} }
+}
+function guardarDificultades(d: Record<string, Dificultad | null>) {
+  try { localStorage.setItem(DIFICULTADES, JSON.stringify(d)) } catch (_) {}
+}
 
 /** What lyrics they are (none, only the text, or line by line). */
 export function letraDe(l: { synced?: unknown[] | null; plain?: string | null } | null): Letra {
@@ -250,15 +298,58 @@ export class Mesa {
   }
 
   private preguntadas = new Set<string>()
+  private pidiendo = new Map<string, Promise<void>>()
   /** The queue's songs' lyrics: whether they have them (it can be sung all the same: the queue says so) and which. */
   private async mirarLetras() {
     if (!this.letra) return
     for (const t of this.state.cola) {
-      const sabida = t.letra && (t.letra === 'no' || t.lineas !== undefined || t.texto !== undefined)
-      if (sabida || this.preguntadas.has(t.id)) continue
+      if (letraSabida(t) || this.preguntadas.has(t.id)) continue
       this.preguntadas.add(t.id)
-      try { this.ponerLetra(t.id, await this.letra(t.cancion)) } catch (_) { this.preguntadas.delete(t.id) }
+      await this.pedirLetra(t.id, t.cancion)
     }
+  }
+  /** A song's lyrics asked for (once at a time); if it fails, it may be asked again. */
+  private pedirLetra(id: string, c: CancionMesa): Promise<void> {
+    let p = this.pidiendo.get(id)
+    if (!p && this.letra) {
+      p = this.letra(c).then((l) => this.ponerLetra(id, l), () => { this.preguntadas.delete(id) }).finally(() => this.pidiendo.delete(id))
+      this.pidiendo.set(id, p)
+    }
+    return p || Promise.resolve()
+  }
+  /** Before it is sung: its lyrics, if still unknown (just queued, or the search failed), asked for and waited for, `ms`
+   *  at most. A song ready at once no longer starts before its lyrics came. */
+  async letraLista(id: string, ms = 8000): Promise<void> {
+    const t = this.turno(id)
+    if (!t || !this.letra || letraSabida(t)) return
+    await Promise.race([this.pedirLetra(id, t.cancion), new Promise((r) => setTimeout(r, ms))])
+  }
+
+  // ---- how hard each song is (from its melody, once prepared, and its lyrics) ----
+  private readonly dificultades = reactive<Record<string, Dificultad | null>>(dificultadesGuardadas())
+  private midiendo = new Set<string>()
+  /** How hard a song is, if it was measured already (with its lyrics or without). */
+  dificultadGuardada(clave: string): Dificultad | null {
+    return this.dificultades[`${clave}|l`] ?? this.dificultades[`${clave}|-`] ?? null
+  }
+  /** How hard a song of the queue is to sing; null while it is not prepared (it is measured then, once). `preparada`:
+   *  known to be prepared (the «Preparadas» tab), though not in the queue. */
+  dificultad(t: Pick<Turno, 'cancion' | 'letra' | 'lineas'>, preparada = false): Dificultad | null {
+    const clave = `${t.cancion.key}|${t.lineas?.length ? 'l' : '-'}`
+    if (clave in this.dificultades) return this.dificultades[clave]
+    const p = this.procesado
+    if (!p || this.midiendo.has(clave) || (!preparada && p.trabajo(t.cancion.key)?.estado !== 'lista') || (t.letra === undefined && this.letra)) return null
+    this.midiendo.add(clave)
+    p.cancion(t.cancion.key)
+      .then((c) => (c ? fetch(c.melodia).then((r) => (r.ok ? r.json() : null)) : null))
+      .then((m) => {
+        if (!m) return
+        this.dificultades[clave] = dificultadDe(notas(m), t.lineas)
+        guardarDificultades(this.dificultades)
+      })
+      .catch(() => {})
+      .finally(() => this.midiendo.delete(clave))
+    return null
   }
 
   // ---- participants ----
@@ -338,7 +429,7 @@ export class Mesa {
     const t = this.turno(turnoId)
     if (!t) return null
     this.quitar(turnoId)
-    const a: Actuacion = { id: nuevoId(), cancion: t.cancion, modo: t.modo, cantantes: t.cantantes, voz: t.voz, diversion: t.diversion,
+    const a: Actuacion = { id: nuevoId(), cancion: t.cancion, modo: t.modo, cantantes: t.cantantes, voz: t.voz, diversion: t.diversion, nivel: nivelDe(t),
                            fecha: Date.now(), estado, puntos: estado === 'terminada' && !t.diversion ? puntos : null }
     if (a.puntos && detalle) a.detalle = detalle
     this.state.historico.unshift(a)
@@ -349,7 +440,7 @@ export class Mesa {
   repetir(id: string, cantantes?: string[]): Turno | null {
     const a = this.state.historico.find((x) => x.id === id)
     if (!a) return null
-    return this.anadir(a.cancion, { modo: a.modo, cantantes: cantantes || a.cantantes, voz: a.voz, diversion: a.diversion })
+    return this.anadir(a.cancion, { modo: a.modo, cantantes: cantantes || a.cantantes, voz: a.voz, diversion: a.diversion, nivel: a.nivel || 'normal' })
   }
   olvidar(id: string) { this.state.historico = this.state.historico.filter((a) => a.id !== id) }
   marcas() { return marcas(this.state.historico) }
@@ -370,9 +461,11 @@ const FORMA = 'reproductor.karaoke.forma'
 export function ultimaForma(): Forma {
   try {
     const f = JSON.parse(localStorage.getItem(FORMA) || 'null')
-    if (f && CANTANTES[f.modo as Modo]) return { modo: f.modo, cantantes: Array.isArray(f.cantantes) ? f.cantantes : [], voz: !!f.voz, diversion: false }
+    if (f && CANTANTES[f.modo as Modo]) {
+      return { modo: f.modo, cantantes: Array.isArray(f.cantantes) ? f.cantantes : [], voz: !!f.voz, diversion: false, nivel: AYUDA[f.nivel as Nivel] ? f.nivel : 'normal' }
+    }
   } catch (_) {}
-  return { modo: 'solo', cantantes: [], voz: false, diversion: false }
+  return { modo: 'solo', cantantes: [], voz: false, diversion: false, nivel: 'normal' }
 }
 export function recordarForma(f: Forma) {
   try { localStorage.setItem(FORMA, JSON.stringify({ ...f, diversion: false })) } catch (_) {}
