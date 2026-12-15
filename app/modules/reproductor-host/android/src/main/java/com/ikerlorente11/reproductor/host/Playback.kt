@@ -13,6 +13,8 @@ import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -42,8 +44,20 @@ import java.util.concurrent.TimeUnit
  * The window of the queue is kept too, so the widget (PlayerWidget) plays on with the app closed: `resume` loads it
  * again with this server's address and token (`here`), at the song and second kept. Every change is shown on it.
  */
-class Playback(private val context: Context, private val events: Events, private val here: () -> Pair<String, String>) {
+class Playback(
+    private val context: Context,
+    private val events: Events,
+    private val here: () -> Pair<String, String>,
+    /** a song's URL plays without network (its file is on the phone: the phone's own, a download, a cloud copy) */
+    private val onPhone: (String) -> Boolean = { false }
+) {
     private val main = Handler(Looper.getMainLooper())
+    /** the window kept is written apart, off the main thread (it may hold hundreds of songs) */
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+    private val windowFile = windowFileOf(context)
+    @Volatile private var windowWritten: String? = null
+    /** when the page asked for a song (elapsed ms), to tell in the log how long it took to sound; 0: told already */
+    private var askedAt = 0L
     private var controller: MediaController? = null
     private var lastKey: String? = null
     /** songs reached by themselves that failed one after another without any playing to its end in between (it stops
@@ -82,7 +96,7 @@ class Playback(private val context: Context, private val events: Events, private
         val meta = item.mediaMetadata
         kept.edit().putString("key", item.mediaId).putLong("ms", ms ?: p.currentPosition).putLong("at", System.currentTimeMillis())
             .putString("title", meta.title?.toString() ?: "").putString("artist", meta.artist?.toString() ?: "")
-            .putString("cover", meta.artworkUri?.toString())
+            .putString("cover", meta.artworkUri?.takeIf { it != Playback.NO_COVER }?.toString())
             .putLong("duration", if (p.duration == C.TIME_UNSET) 0 else p.duration).apply()
     }
 
@@ -186,9 +200,18 @@ class Playback(private val context: Context, private val events: Events, private
         when {
             sleepEndOfSong -> { p.pause(); endSleep(); slept() }
             p.hasNextMediaItem() -> { endedSound = true; p.seekToNextMediaItem() }
-            else -> { p.pause(); send("ended", JSONObject()) }
+            else -> { Log.i(TAG, "fin de la ventana (${p.mediaItemCount} canciones): se para y avisa a la página"); p.pause(); send("ended", JSONObject()) }
         }
         return true
+    }
+
+    /** Without network, the first song from `from` on (this one included) whose file is on the phone; -1: none. */
+    private fun playableFrom(p: ExoPlayer, from: Int): Int {
+        for (i in from until p.mediaItemCount) {
+            val url = p.getMediaItemAt(i).localConfiguration?.uri?.toString() ?: continue
+            if (onPhone(url)) return i
+        }
+        return -1
     }
     /** it stops at this time (ms since 1970; 0: no), or at the end of the song playing */
     private var sleepAt = 0L
@@ -241,6 +264,10 @@ class Playback(private val context: Context, private val events: Events, private
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val p = player ?: return
+            if (isPlaying && askedAt > 0) {
+                Log.i(TAG, "suena a los ${SystemClock.elapsedRealtime() - askedAt} ms de pedirla")
+                askedAt = 0
+            }
             // the time heard counts only while it sounds (not while it loads)
             if (isPlaying) Journal.playing(p) else Journal.paused(p)
             // a pause the player makes itself while loading (buffering) is not the person's
@@ -266,6 +293,22 @@ class Playback(private val context: Context, private val events: Events, private
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
             val key = mediaItem?.mediaId ?: return
+            // without network, a song that came by itself and is not on the phone would fail (after a while trying):
+            // on to the next one that is, at once (a list «downloaded» may have a song that did not get copied)
+            val p0 = player
+            val byItself = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+                (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && (endedSound || skippingFailed))
+            val url = mediaItem.localConfiguration?.uri?.toString()
+            if (p0 != null && byItself && url != null && !onPhone(url) && !online()) {
+                val next = playableFrom(p0, p0.currentMediaItemIndex + 1)
+                if (next >= 0) {
+                    Log.i(TAG, "sin conexión: «${mediaItem.mediaMetadata.title}» no está en el móvil, salta a la siguiente que sí")
+                    endedSound = false
+                    skippingFailed = true
+                    p0.seekTo(next, 0)
+                    return
+                }
+            }
             when {
                 // the one before played to its end: the failures were not in a row; this one came by itself
                 reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO || (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && endedSound) -> {
@@ -290,7 +333,10 @@ class Playback(private val context: Context, private val events: Events, private
             val p = player ?: return
             if (state == Player.STATE_READY && p.duration != C.TIME_UNSET) send("duration", JSONObject().put("d", p.duration / 1000.0))
             // the last song of the window ended: the page says what comes next (repeat, or nothing)
-            if (state == Player.STATE_ENDED) { Journal.tick(p); Journal.end("end", sleeping); send("ended", JSONObject()) }
+            if (state == Player.STATE_ENDED) {
+                Log.i(TAG, "fin de la ventana (${p.mediaItemCount} canciones): se para y avisa a la página")
+                Journal.tick(p); Journal.end("end", sleeping); send("ended", JSONObject())
+            }
         }
 
         override fun onPlayerError(error: PlaybackException) {
@@ -311,12 +357,20 @@ class Playback(private val context: Context, private val events: Events, private
             // (as the browser's player does), unless there is no network or several failed in a row: that is the
             // connection (or YouTube), the next ones would fail too, and it would run through the whole list
             val auto = p?.currentMediaItem?.mediaId.let { it != null && it != chosen }
-            val goOn = auto && p!!.hasNextMediaItem() && !offline && ++failedInARow < FAILED_IN_A_ROW
+            // without network: on to the next song that is on the phone (those do not need it), if there is one
+            val onPhoneNext = if (auto && offline) playableFrom(p!!, p.currentMediaItemIndex + 1) else -1
+            val goOn = auto && p!!.hasNextMediaItem() && (onPhoneNext >= 0 || !offline && ++failedInARow < FAILED_IN_A_ROW)
             val gaveUp = auto && !goOn && failedInARow >= FAILED_IN_A_ROW
+            Log.w(TAG, "falla «${p?.currentMediaItem?.mediaMetadata?.title}»: $why (${error.errorCodeName}); " +
+                if (goOn) "sigue con otra" else "se para")
             send("error", JSONObject().put("message", why +
                 (if (gaveUp) " (y tampoco las ${failedInARow - 1} anteriores: ¿va bien la conexión?)" else "") +
                 (if (!goOn) " · pulsa ▶ para intentarlo otra vez" else "")))
-            if (goOn) { skippingFailed = true; p!!.seekToNextMediaItem(); p.prepare(); p.play() }
+            if (goOn) {
+                skippingFailed = true
+                if (onPhoneNext >= 0) p!!.seekTo(onPhoneNext, 0) else p!!.seekToNextMediaItem()
+                p.prepare(); p.play()
+            }
             // it stays: paused, so ▶ shows (and tries it again)
             else p?.pause()
         }
@@ -378,8 +432,9 @@ class Playback(private val context: Context, private val events: Events, private
             .setAlbumTitle(o.optString("album"))
             .setIsPlayable(true)
         val cover = o.optString("cover").takeIf { it.isNotEmpty() && it != "null" }
-        if (cover != null) meta.setArtworkUri(Uri.parse(cover))
-        else meta.setArtworkData(artwork(context).fallbackPng, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+        // without one, the app's icon (Artwork): by an address, not its picture in each song (a window holds hundreds,
+        // and each change of it travels whole to the system's player)
+        meta.setArtworkUri(if (cover != null) Uri.parse(cover) else Playback.NO_COVER)
         val duration = o.optDouble("duration", 0.0)
         if (duration > 0) meta.setDurationMs((duration * 1000).toLong())
         sounds[o.optString("key")] = Sound(o.optDouble("gain", 0.0), (o.optDouble("start", 0.0) * 1000).toLong(), (o.optDouble("end", 0.0) * 1000).toLong())
@@ -398,8 +453,10 @@ class Playback(private val context: Context, private val events: Events, private
         if (body.optString("op") == "journal") return@onMain state().put("journal", Journal.take(body.optLong("ack", 0)))
         when (body.optString("op")) {
             "load" -> {
+                askedAt = SystemClock.elapsedRealtime()
                 val p = ready()
                 val list = items(body.optJSONArray("items"))
+                Log.i(TAG, "carga ${list.size} canciones (preparar el reproductor: ${SystemClock.elapsedRealtime() - askedAt} ms)")
                 val index = body.optInt("index").coerceIn(0, maxOf(0, list.size - 1))
                 Journal.loading(list.getOrNull(index)?.mediaId, sleeping)
                 lastKey = list.getOrNull(index)?.mediaId
@@ -418,12 +475,11 @@ class Playback(private val context: Context, private val events: Events, private
                 val index = body.optInt("index")
                 val current = p?.currentMediaItem
                 if (p != null && current != null && list.getOrNull(index)?.mediaId == current.mediaId) {
-                    // the current song goes on: the ones around it are swapped
-                    val at = p.currentMediaItemIndex
-                    if (at + 1 < p.mediaItemCount) p.removeMediaItems(at + 1, p.mediaItemCount)
-                    if (at > 0) p.removeMediaItems(0, at)
-                    if (index > 0) p.addMediaItems(0, list.subList(0, index))
-                    if (index + 1 < list.size) p.addMediaItems(list.subList(index + 1, list.size))
+                    // the current song goes on: the ones around it are swapped, those that changed (the page sends the
+                    // window again when a song is measured, or it moved on: mostly the same songs, and the next one
+                    // may be loading already)
+                    syncAfter(p, list.subList(index + 1, list.size))
+                    syncBefore(p, list.subList(0, index))
                     keepWindow(body.optJSONArray("items"))
                     applyVolume()
                     val start = soundOf(current.mediaId)?.startMs ?: 0
@@ -460,9 +516,54 @@ class Playback(private val context: Context, private val events: Events, private
         state()
     }
 
-    /** The songs the page handed (as it sent them), to play them again with the app closed. */
+    private fun sameSong(a: MediaItem, b: MediaItem) = a.mediaId == b.mediaId && a.localConfiguration?.uri == b.localConfiguration?.uri
+
+    /** The songs after the current one become `after`: those it has in common at their start stay as they are (the
+     *  next one may be loading already); the rest is swapped. Moving on one song, one more comes at the end. */
+    private fun syncAfter(p: ExoPlayer, after: List<MediaItem>) {
+        val from = p.currentMediaItemIndex + 1
+        val had = p.mediaItemCount - from
+        var common = 0
+        while (common < had && common < after.size && sameSong(p.getMediaItemAt(from + common), after[common])) common++
+        if (common < had) p.removeMediaItems(from + common, p.mediaItemCount)
+        if (common < after.size) p.addMediaItems(after.subList(common, after.size))
+    }
+
+    /** The songs before the current one become `before`: those it has in common at their end stay; the rest is
+     *  swapped. Moving on one song, the first one goes. */
+    private fun syncBefore(p: ExoPlayer, before: List<MediaItem>) {
+        val had = p.currentMediaItemIndex
+        var common = 0
+        while (common < had && common < before.size && sameSong(p.getMediaItemAt(had - 1 - common), before[before.size - 1 - common])) common++
+        if (common < had) p.removeMediaItems(0, had - common)
+        if (common < before.size) p.addMediaItems(0, before.subList(0, before.size - common))
+    }
+
+    /** The songs the page handed (as it sent them), to play them again with the app closed. In a file of their own,
+     *  written off the main thread: the preferences are written whole every few seconds as it plays (`keep`), and the
+     *  window may hold hundreds of songs. */
     private fun keepWindow(items: JSONArray?) {
-        if (items != null) kept.edit().putString("window", items.toString()).apply()
+        if (items == null) return
+        val text = items.toString()
+        if (text == windowWritten) return
+        windowWritten = text
+        writer.execute {
+            if (windowWritten !== text) return@execute   // a newer one is coming
+            try {
+                val part = java.io.File(windowFile.path + ".part")
+                part.writeText(text)
+                if (!part.renameTo(windowFile)) { windowFile.delete(); part.renameTo(windowFile) }
+            } catch (e: Exception) { Log.w(TAG, "no se pudo guardar la ventana: ${e.message}") }
+        }
+        // the one an older version kept in the preferences
+        if (kept.contains("window")) kept.edit().remove("window").apply()
+    }
+
+    /** The window kept: its file, or (kept by an older version) the preferences. */
+    private fun keptWindow(): JSONArray? {
+        val text = try { if (windowFile.isFile) windowFile.readText() else null } catch (_: Exception) { null }
+            ?: kept.getString("window", null)
+        return text?.let { try { JSONArray(it) } catch (_: Exception) { null } }
     }
 
 
@@ -478,8 +579,10 @@ class Playback(private val context: Context, private val events: Events, private
             loaded.play()
             return@onMain true
         }
-        val window = kept.getString("window", null)?.let { try { JSONArray(it) } catch (_: Exception) { null } }
+        askedAt = SystemClock.elapsedRealtime()
+        val window = keptWindow()
         if (window == null || window.length() == 0) return@onMain false
+        Log.i(TAG, "sigue con la app cerrada: ${window.length()} canciones guardadas")
         val (base, token) = here()
         for (i in 0 until window.length()) {
             val o = window.getJSONObject(i)
@@ -565,6 +668,15 @@ class Playback(private val context: Context, private val events: Events, private
             val path = url.substring(url.indexOf('/', "http://".length).takeIf { it > 0 } ?: url.length)
             return base + path.replace(Regex("([?&])t=[0-9A-Fa-f]+"), "$1t=$token")
         }
+
+        private fun windowFileOf(context: Context) = java.io.File(context.filesDir, "playback-window.json")
+        /** There are songs kept to play on with the app closed (the widget's ▶). */
+        fun hasKeptWindow(context: Context): Boolean = windowFileOf(context).isFile ||
+            context.getSharedPreferences("reproductor.playback", Context.MODE_PRIVATE).contains("window")
+
+        private const val TAG = "reproductor"
+        /** the cover of a song that brings none: the app's icon (Artwork's `fallback`) */
+        val NO_COVER: Uri = Uri.parse("reproductor-artwork:fallback")
 
         /** The service stopped (the app was closed while paused): the player goes with it. */
         fun drop() {

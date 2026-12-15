@@ -892,19 +892,25 @@ function restAfter() {
 }
 
 // ---- a continuous output (Android's) gets the songs around the current one, and says when it moves through them ----
-/** songs before and after the current one the output gets */
-const WINDOW = 25
+/** songs before the current one the output gets (⏮ from the notification) */
+const WINDOW_BEFORE = 25
+/** songs after it: the rest of the queue, up to this many. The output goes on by itself while the page sleeps (the
+ *  screen off) or is not even open (the widget's ▶), and the page is not there to send it more: with only a few, a
+ *  long list stopped once they were over (a gym session of a 1000-song list stopped after an hour and a bit). */
+const WINDOW_AFTER = 500
 /** the window as last sent: its songs' keys */
 let sentWindow = ''
+const windowFrom = (i: number) => Math.max(0, i - WINDOW_BEFORE)
+const windowTo = (i: number) => i + WINDOW_AFTER + 1
 /** the window's songs and their sound (measured later, or the settings changed: it is sent again) */
 const windowKeys = (i: number) => {
-  const from = Math.max(0, i - WINDOW)
-  return state.queue.slice(from, i + WINDOW + 1).map((s, j) => { const x = soundOf(from + j); return [s.key, x.gain, x.start, x.end].join('|') }).join('\n')
+  const from = windowFrom(i)
+  return state.queue.slice(from, windowTo(i)).map((s, j) => { const x = soundOf(from + j); return [s.key, x.gain, x.start, x.end].join('|') }).join('\n')
 }
 
 async function windowAround(i: number): Promise<{ items: OutputItem[]; index: number }> {
-  const from = Math.max(0, i - WINDOW)
-  const songs = state.queue.slice(from, i + WINDOW + 1)
+  const from = windowFrom(i)
+  const songs = state.queue.slice(from, windowTo(i))
   const items = await Promise.all(songs.map(async (s, j) => {
     if (from + j === i) return toItem(s, '', i)   // the current one: playAt puts its URL
     try { return toItem(s, (await resolver!(s)).url, from + j) } catch (_) { return null }

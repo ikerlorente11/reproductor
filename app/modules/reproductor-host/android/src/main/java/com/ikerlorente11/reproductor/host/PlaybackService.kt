@@ -17,6 +17,14 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         val player = Playback.player ?: run { stopSelf(); return }
+        // Android 12 on does not let an app in the background become a foreground service unless the person just did
+        // something with it (a widget's or a headphone's button do count): Media3 would throw, closing the app; it
+        // plays on without its notification instead (it gets it once the app comes to the front)
+        setListener(object : Listener {
+            override fun onForegroundServiceStartNotAllowedException() {
+                android.util.Log.w("reproductor", "Android no deja mostrar la notificación desde segundo plano: sigue sin ella")
+            }
+        })
         val open = packageManager.getLaunchIntentForPackage(packageName)?.let {
             PendingIntent.getActivity(this, 0, it.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }

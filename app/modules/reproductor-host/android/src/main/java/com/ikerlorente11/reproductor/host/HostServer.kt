@@ -46,7 +46,19 @@ class HostServer(private val context: Context, port: Int) : NanoHTTPD("127.0.0.1
     val library = Library(context, settings, events)
     private val cloud = Cloud(settings, events)
     /** the player; what it was left playing is played again here, with this server's address and token */
-    val playback = Playback(context, events) { "http://127.0.0.1:$listeningPort" to token }
+    val playback = Playback(context, events, here = { "http://127.0.0.1:$listeningPort" to token }, onPhone = ::onPhone)
+
+    /** A song's URL plays without network: one of this server's for a file on the phone (the phone's music, a download,
+     *  a cloud song with its copy here). */
+    private fun onPhone(url: String): Boolean {
+        val path = try { java.net.URI(url).rawPath ?: return false } catch (_: Exception) { return false }
+        if (!url.startsWith("http://127.0.0.1:")) return false
+        return when {
+            path.startsWith("/f/") || path.startsWith("/p/") -> true
+            path.startsWith("/w/") -> cloud.local(Cloud.decode(path.removePrefix("/w")))?.isFile == true
+            else -> false
+        }
+    }
     private val pinger = Timer("reproductor-events", true)
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)

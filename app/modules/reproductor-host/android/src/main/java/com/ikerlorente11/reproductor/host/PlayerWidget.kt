@@ -203,7 +203,7 @@ class PlayerWidget : AppWidgetProvider() {
                 val meta = item.mediaMetadata
                 val playing = p.playWhenReady && p.playbackState != Player.STATE_ENDED
                 val duration = durationOf(p).takeIf { it > 0 } ?: meta.durationMs ?: 0
-                return Now(meta.title?.toString() ?: "", meta.artist?.toString() ?: "", meta.artworkUri?.toString(), playing, true,
+                return Now(meta.title?.toString() ?: "", meta.artist?.toString() ?: "", meta.artworkUri?.takeIf { it != Playback.NO_COVER }?.toString(), playing, true,
                            progressOf(p.currentPosition, duration), p.currentPosition, duration)
             }
             val kept = context.getSharedPreferences("reproductor.playback", Context.MODE_PRIVATE)
@@ -211,7 +211,7 @@ class PlayerWidget : AppWidgetProvider() {
             val duration = kept.getLong("duration", 0)
             val position = kept.getLong("ms", 0)
             return Now(title ?: "", kept.getString("artist", null) ?: "", kept.getString("cover", null), false,
-                       !title.isNullOrEmpty() && kept.getString("window", null) != null,
+                       !title.isNullOrEmpty() && Playback.hasKeptWindow(context),
                        progressOf(position, duration), position, duration)
         }
 

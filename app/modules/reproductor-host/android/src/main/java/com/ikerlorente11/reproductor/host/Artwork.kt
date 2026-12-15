@@ -44,7 +44,8 @@ class Artwork(context: Context) : BitmapLoader {
 
     override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> = orFallback(inner.decodeBitmap(data))
 
-    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = orFallback(inner.loadBitmap(uri))
+    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> =
+        if (uri == Playback.NO_COVER) Futures.immediateFuture(fallback) else orFallback(inner.loadBitmap(uri))
 
     private fun orFallback(future: ListenableFuture<Bitmap>): ListenableFuture<Bitmap> =
         Futures.catching(future, Throwable::class.java, { fallback }, MoreExecutors.directExecutor())
