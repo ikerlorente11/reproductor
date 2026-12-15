@@ -54,6 +54,20 @@ class Playback(
     private val main = Handler(Looper.getMainLooper())
     /** the window kept is written apart, off the main thread (it may hold hundreds of songs) */
     private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+    /** What happened, in logcat and in a small file of its own (logcat on the phone is gone in a few hours): how long
+     *  each song took to sound, why it stopped. Android/data/<the app>/files/reproductor-registro.txt, which adb can read */
+    private val noteFile = java.io.File(context.getExternalFilesDir(null) ?: context.filesDir, "reproductor-registro.txt")
+    private val noteTime = java.text.SimpleDateFormat("dd/MM HH:mm:ss.SSS", java.util.Locale.ROOT)
+    private fun note(text: String) {
+        Log.i(TAG, text)
+        val line = "${noteTime.format(java.util.Date())} $text\n"
+        writer.execute {
+            try {
+                noteFile.appendText(line)
+                if (noteFile.length() > 128 * 1024) noteFile.writeText(noteFile.readText().takeLast(64 * 1024).substringAfter('\n'))
+            } catch (_: Exception) {}
+        }
+    }
     private val windowFile = windowFileOf(context)
     @Volatile private var windowWritten: String? = null
     /** when the page asked for a song (elapsed ms), to tell in the log how long it took to sound; 0: told already */
@@ -74,7 +88,7 @@ class Playback(
     private var endedSound = false
     private val kept: SharedPreferences = context.getSharedPreferences("reproductor.playback", Context.MODE_PRIVATE)
     private var ticks = 0
-    init { Journal.init(context) }
+    init { Journal.init(context); note("arranca el reproductor (proceso de la app abierto hace ${SystemClock.elapsedRealtime() - android.os.Process.getStartElapsedRealtime()} ms)") }
     private val ticker = object : Runnable {
         override fun run() {
             val p = player ?: return
@@ -200,7 +214,7 @@ class Playback(
         when {
             sleepEndOfSong -> { p.pause(); endSleep(); slept() }
             p.hasNextMediaItem() -> { endedSound = true; p.seekToNextMediaItem() }
-            else -> { Log.i(TAG, "fin de la ventana (${p.mediaItemCount} canciones): se para y avisa a la página"); p.pause(); send("ended", JSONObject()) }
+            else -> { note("fin de la ventana (${p.mediaItemCount} canciones): se para y avisa a la página"); p.pause(); send("ended", JSONObject()) }
         }
         return true
     }
@@ -265,7 +279,7 @@ class Playback(
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             val p = player ?: return
             if (isPlaying && askedAt > 0) {
-                Log.i(TAG, "suena a los ${SystemClock.elapsedRealtime() - askedAt} ms de pedirla")
+                note("suena a los ${SystemClock.elapsedRealtime() - askedAt} ms de pedirla")
                 askedAt = 0
             }
             // the time heard counts only while it sounds (not while it loads)
@@ -302,7 +316,7 @@ class Playback(
             if (p0 != null && byItself && url != null && !onPhone(url) && !online()) {
                 val next = playableFrom(p0, p0.currentMediaItemIndex + 1)
                 if (next >= 0) {
-                    Log.i(TAG, "sin conexión: «${mediaItem.mediaMetadata.title}» no está en el móvil, salta a la siguiente que sí")
+                    note("sin conexión: «${mediaItem.mediaMetadata.title}» no está en el móvil, salta a la siguiente que sí")
                     endedSound = false
                     skippingFailed = true
                     p0.seekTo(next, 0)
@@ -334,7 +348,7 @@ class Playback(
             if (state == Player.STATE_READY && p.duration != C.TIME_UNSET) send("duration", JSONObject().put("d", p.duration / 1000.0))
             // the last song of the window ended: the page says what comes next (repeat, or nothing)
             if (state == Player.STATE_ENDED) {
-                Log.i(TAG, "fin de la ventana (${p.mediaItemCount} canciones): se para y avisa a la página")
+                note("fin de la ventana (${p.mediaItemCount} canciones): se para y avisa a la página")
                 Journal.tick(p); Journal.end("end", sleeping); send("ended", JSONObject())
             }
         }
@@ -361,7 +375,7 @@ class Playback(
             val onPhoneNext = if (auto && offline) playableFrom(p!!, p.currentMediaItemIndex + 1) else -1
             val goOn = auto && p!!.hasNextMediaItem() && (onPhoneNext >= 0 || !offline && ++failedInARow < FAILED_IN_A_ROW)
             val gaveUp = auto && !goOn && failedInARow >= FAILED_IN_A_ROW
-            Log.w(TAG, "falla «${p?.currentMediaItem?.mediaMetadata?.title}»: $why (${error.errorCodeName}); " +
+            note("falla «${p?.currentMediaItem?.mediaMetadata?.title}»: $why (${error.errorCodeName}); " +
                 if (goOn) "sigue con otra" else "se para")
             send("error", JSONObject().put("message", why +
                 (if (gaveUp) " (y tampoco las ${failedInARow - 1} anteriores: ¿va bien la conexión?)" else "") +
@@ -456,8 +470,11 @@ class Playback(
                 askedAt = SystemClock.elapsedRealtime()
                 val p = ready()
                 val list = items(body.optJSONArray("items"))
-                Log.i(TAG, "carga ${list.size} canciones (preparar el reproductor: ${SystemClock.elapsedRealtime() - askedAt} ms)")
                 val index = body.optInt("index").coerceIn(0, maxOf(0, list.size - 1))
+                val first = list.getOrNull(index)
+                note("carga ${list.size} canciones (preparar el reproductor: ${SystemClock.elapsedRealtime() - askedAt} ms); " +
+                    "empieza por «${first?.mediaMetadata?.title}» desde ${body.optDouble("from", 0.0).toInt()} s, " +
+                    (if (first?.localConfiguration?.uri?.toString()?.let(onPhone) == true) "en el móvil" else "no está en el móvil"))
                 Journal.loading(list.getOrNull(index)?.mediaId, sleeping)
                 lastKey = list.getOrNull(index)?.mediaId
                 chosen = lastKey
@@ -553,7 +570,7 @@ class Playback(
                 val part = java.io.File(windowFile.path + ".part")
                 part.writeText(text)
                 if (!part.renameTo(windowFile)) { windowFile.delete(); part.renameTo(windowFile) }
-            } catch (e: Exception) { Log.w(TAG, "no se pudo guardar la ventana: ${e.message}") }
+            } catch (e: Exception) { note("no se pudo guardar la ventana: ${e.message}") }
         }
         // the one an older version kept in the preferences
         if (kept.contains("window")) kept.edit().remove("window").apply()
@@ -582,7 +599,7 @@ class Playback(
         askedAt = SystemClock.elapsedRealtime()
         val window = keptWindow()
         if (window == null || window.length() == 0) return@onMain false
-        Log.i(TAG, "sigue con la app cerrada: ${window.length()} canciones guardadas")
+        note("sigue con la app cerrada: ${window.length()} canciones guardadas")
         val (base, token) = here()
         for (i in 0 until window.length()) {
             val o = window.getJSONObject(i)
