@@ -37,11 +37,51 @@
           <a href="#" @click.prevent="go({ v: 'search' })">Buscar</a> o desde sus páginas. Suena al momento, aunque no lo tengas descargado.</p>
       </div>
 
-      <!-- what the list follows (albums and artists: what they bring changes); a song added on its own, or a single of one
-           song, is one more song, among the others below (it is taken out from its row) -->
-      <section v-if="followed.length" class="rp-section">
+      <section v-if="rows.length || pl.songs.length" class="rp-section">
+        <h2 class="rp-h2">Canciones</h2>
+        <p v-if="pl.songs.length > rows.length" class="rp-muted rp-small">
+          {{ pl.songs.length - rows.length }} sin descargar no se pueden escuchar aquí (sí en la web, el escritorio o el móvil).</p>
+        <div v-if="rows.length > SEARCH_FROM" class="rp-songs-tools">
+          <input v-model="songFilter" class="rp-search rp-search-small" type="search" placeholder="Buscar en la lista" aria-label="Buscar una canción en la lista"
+                 @keydown.esc="songFilter = ''" />
+          <small v-if="query" class="rp-muted">{{ found.length }} de {{ rows.length }}</small>
+        </div>
+        <p v-if="query && !found.length" class="rp-muted">Nada con «{{ songFilter.trim() }}» en esta lista.</p>
+        <ol class="rp-tracks">
+          <li v-for="r in shownRows" :key="r.song.key" :class="{ on: nowPlaying?.key === r.song.key }" @dblclick="play(songs, r.song)">
+            <button class="rp-tplay" @click="play(songs, r.song)"><span class="rp-tnum">{{ r.n }}</span><span class="rp-ticon"><i :class="['rp-i', nowPlaying?.key === r.song.key && player.playing ? 'rp-i-pause' : 'rp-i-play']" aria-hidden="true"></i></span></button>
+            <span class="rp-tinfo"><span class="rp-ellipsis" @click="phone && play(songs, r.song)">{{ r.song.title }}</span>
+              <small class="rp-muted rp-ellipsis"><PlaceMark :place="of(r.song)" />{{ r.song.artist }}<template v-if="r.song.album"> · {{ r.song.album }}</template></small></span>
+            <span class="rp-tright">
+              <button :class="['rp-mini', 'rp-like', { 'rp-hover': !isLiked(r.song), on: isLiked(r.song) }]" :title="isLiked(r.song) ? 'Quitar de Me gusta' : 'Me gusta'"
+                      :aria-pressed="isLiked(r.song)" @click="toggleLike(r.song)"><i :class="['rp-i', isLiked(r.song) ? 'rp-i-heart-fill' : 'rp-i-heart']" aria-hidden="true"></i></button>
+              <!-- to another list, or out of this one too (its tick) -->
+              <SongToList :song="r.song" class="rp-hover" @changed="load" />
+              <button class="rp-mini rp-hover" title="Quitar esta canción de la lista" @click="dropSong(r.item)"><i class="rp-i rp-i-close" aria-hidden="true"></i></button>
+              <span class="rp-muted rp-small rp-tdur">{{ fmtTime(r.song.duration) }}</span>
+              <button v-if="phone" class="rp-mini rp-tmore" aria-label="Más opciones" @click.stop="toggleRow"><i class="rp-i rp-i-more" aria-hidden="true"></i></button>
+            </span>
+          </li>
+          <li v-if="found.length > shown" ref="end" class="rp-tracks-more rp-muted rp-small" aria-hidden="true"><span class="rp-spin"></span></li>
+        </ol>
+        <PlaceLegend :places="rows.map((r) => of(r.song))" />
+      </section>
+
+      <details v-if="pl.excluded.length" class="rp-section rp-excluded">
+        <summary class="rp-muted">{{ pl.excluded.length }} {{ pl.excluded.length === 1 ? 'canción quitada' : 'canciones quitadas' }} a mano</summary>
+        <ul>
+          <li v-for="x in pl.excluded" :key="x.key"><span class="rp-ellipsis">{{ x.title || x.key }}</span>
+            <button class="rp-btn rp-small" @click="include(x.key)">Volver a poner</button></li>
+        </ul>
+      </details>
+    </template>
+
+    <!-- what the list follows (albums and artists: what they bring changes), set up from the «⋯», not on the page: the page
+         is its songs. A song added on its own, or a single of one song, is one more song among them. -->
+    <div v-if="managing && pl" class="rp-modal" @click.self="managing = false">
+      <div class="rp-dialog rp-catinfo" role="dialog" aria-label="Discos y artistas de la lista">
         <h2 class="rp-h2">Discos y artistas <small class="rp-muted">{{ followed.length }}</small></h2>
-        <p class="rp-muted rp-small">Sus canciones están abajo, en Canciones. Lo que saque un artista puede entrar solo.</p>
+        <p class="rp-muted rp-small">Sus canciones están en la lista. Lo que saque un artista puede entrar solo.</p>
         <ol class="rp-entries">
           <li v-for="(e, i) in followed" :key="e.id">
             <img v-if="e.cover" :src="e.cover" alt="" :class="['rp-entry-pic', { 'rp-round': e.kind === 'artist' }]" loading="lazy" />
@@ -84,46 +124,9 @@
             </div>
           </li>
         </ol>
-      </section>
-
-      <section v-if="rows.length || pl.songs.length" class="rp-section">
-        <h2 class="rp-h2">Canciones</h2>
-        <p v-if="pl.songs.length > rows.length" class="rp-muted rp-small">
-          {{ pl.songs.length - rows.length }} sin descargar no se pueden escuchar aquí (sí en la web, el escritorio o el móvil).</p>
-        <div v-if="rows.length > SEARCH_FROM" class="rp-songs-tools">
-          <input v-model="songFilter" class="rp-search rp-search-small" type="search" placeholder="Buscar en la lista" aria-label="Buscar una canción en la lista"
-                 @keydown.esc="songFilter = ''" />
-          <small v-if="query" class="rp-muted">{{ found.length }} de {{ rows.length }}</small>
-        </div>
-        <p v-if="query && !found.length" class="rp-muted">Nada con «{{ songFilter.trim() }}» en esta lista.</p>
-        <ol class="rp-tracks">
-          <li v-for="r in shownRows" :key="r.song.key" :class="{ on: nowPlaying?.key === r.song.key }" @dblclick="play(songs, r.song)">
-            <button class="rp-tplay" @click="play(songs, r.song)"><span class="rp-tnum">{{ r.n }}</span><span class="rp-ticon"><i :class="['rp-i', nowPlaying?.key === r.song.key && player.playing ? 'rp-i-pause' : 'rp-i-play']" aria-hidden="true"></i></span></button>
-            <span class="rp-tinfo"><span class="rp-ellipsis" @click="phone && play(songs, r.song)">{{ r.song.title }}</span>
-              <small class="rp-muted rp-ellipsis"><PlaceMark :place="of(r.song)" />{{ r.song.artist }}<template v-if="r.song.album"> · {{ r.song.album }}</template></small></span>
-            <span class="rp-tright">
-              <button :class="['rp-mini', 'rp-like', { 'rp-hover': !isLiked(r.song), on: isLiked(r.song) }]" :title="isLiked(r.song) ? 'Quitar de Me gusta' : 'Me gusta'"
-                      :aria-pressed="isLiked(r.song)" @click="toggleLike(r.song)"><i :class="['rp-i', isLiked(r.song) ? 'rp-i-heart-fill' : 'rp-i-heart']" aria-hidden="true"></i></button>
-              <!-- to another list, or out of this one too (its tick) -->
-              <SongToList :song="r.song" class="rp-hover" @changed="load" />
-              <button class="rp-mini rp-hover" title="Quitar esta canción de la lista" @click="dropSong(r.item)"><i class="rp-i rp-i-close" aria-hidden="true"></i></button>
-              <span class="rp-muted rp-small rp-tdur">{{ fmtTime(r.song.duration) }}</span>
-              <button v-if="phone" class="rp-mini rp-tmore" aria-label="Más opciones" @click.stop="toggleRow"><i class="rp-i rp-i-more" aria-hidden="true"></i></button>
-            </span>
-          </li>
-          <li v-if="found.length > shown" ref="end" class="rp-tracks-more rp-muted rp-small" aria-hidden="true"><span class="rp-spin"></span></li>
-        </ol>
-        <PlaceLegend :places="rows.map((r) => of(r.song))" />
-      </section>
-
-      <details v-if="pl.excluded.length" class="rp-section rp-excluded">
-        <summary class="rp-muted">{{ pl.excluded.length }} {{ pl.excluded.length === 1 ? 'canción quitada' : 'canciones quitadas' }} a mano</summary>
-        <ul>
-          <li v-for="x in pl.excluded" :key="x.key"><span class="rp-ellipsis">{{ x.title || x.key }}</span>
-            <button class="rp-btn rp-small" @click="include(x.key)">Volver a poner</button></li>
-        </ul>
-      </details>
-    </template>
+        <div class="rp-rules-actions"><button class="rp-btn rp-primary" @click="managing = false">Hecho</button></div>
+      </div>
+    </div>
 
     <div v-if="askDelete" class="rp-modal" @click.self="askDelete = false">
       <div class="rp-dialog" role="dialog" aria-label="Borrar lista">
@@ -165,6 +168,8 @@ const renaming = ref(false)
 const newName = ref('')
 const nameInput = ref<HTMLInputElement>()
 const askDelete = ref(false)
+/** the dialog of its albums and artists (from the «⋯») */
+const managing = ref(false)
 
 // ---- its songs, in order: those of the cloud and (an app that can) those not downloaded, from YouTube Music ----
 /** each song of the list with the server's row it comes from (to take it out) */
@@ -215,6 +220,8 @@ const menu = computed<(MenuAction | 'sep')[]>(() => {
       icon: 'rp-i-cloud-down', checked: !!pl.value?.download, disabled: downloadBusy.value, run: () => setDownload(!pl.value?.download) },
     { label: `Guardar en ${here}`, note: `Guarda una copia de lo que ya está en ${where}, y de lo que se añada, para escucharlo sin conexión.`, icon: 'rp-i-save', if: !!offline && cloudPaths.value.length > 0,
       checked: !!offline?.isKept(id), run: () => keepList(offline!, id, cloudPaths.value, !offline!.isKept(id), notify, here) },
+    { label: 'Discos y artistas', note: `${followed.value.length} en la lista: qué discos entran y si entra solo lo que saque un artista.`, icon: 'rp-i-artist',
+      if: followed.value.length > 0, run: () => { managing.value = true } },
     { label: 'Cambiar nombre', icon: 'rp-i-edit', run: startRename },
     { label: pl.value?.cover ? 'Cambiar la carátula' : 'Poner una carátula', icon: 'rp-i-album', run: chooseCover },
     { label: 'Quitar la carátula', note: 'Vuelve a mostrar una mezcla de lo que tiene.', icon: 'rp-i-close', if: !!pl.value?.cover, run: () => setCover(null) },
@@ -291,6 +298,7 @@ const brought = computed(() => {
 const single = (e: PlaylistEntry) => e.kind === 'release' && brought.value.get(e.id) === 1
 /** the albums and artists of the list (a song added on its own, or a single, is listed only among the songs) */
 const followed = computed(() => (pl.value?.entries || []).filter((e) => (e.kind === 'release' && !single(e)) || e.kind === 'artist'))
+watch(() => followed.value.length, (n) => { if (!n) managing.value = false })
 /** An album or artist changes places with the one next to it (the songs and files in between stay where they are). */
 function move(e: PlaylistEntry, other: PlaylistEntry | undefined) {
   if (!other) return
