@@ -25,7 +25,7 @@
         </li>
       </ol>
     </div>
-    <div v-else ref="box" :class="['rp-lyrics-body', { 'rp-lyrics-adjusting': adjusting }]">
+    <div v-else ref="box" :class="['rp-lyrics-body', { 'rp-lyrics-adjusting': adjusting, 'rp-lyrics-centered': message }]">
       <p v-if="loading" class="rp-muted"><span class="rp-spin"></span> Buscando la letra…</p>
       <template v-else-if="error || !lyrics?.found || genActive">
         <!-- a failed search still lets the karaoke write them (kept on this PC, sent up when the server answers) -->
@@ -207,6 +207,10 @@ const language = ref('')
 const genState = computed(() => generador?.state.estado || null)
 const job = computed(() => (song.value && generador ? generador.state.trabajos[song.value.key] : undefined))
 const genActive = computed(() => !!job.value && job.value.estado !== 'lista' && job.value.estado !== 'error')
+/** a message instead of lyrics (looking for them, none, «Generar letra», instrumental): in the middle of the panel; the
+ *  lines' big padding is only there for a synced line to scroll to the middle */
+const message = computed(() => loading.value || !!error.value || !lyrics.value?.found || genActive.value
+  || (!!lyrics.value?.instrumental && !lyrics.value?.synced && !lyrics.value?.plain))
 /** How far the step on screen is (each step fills the bar on its own, as its text says): separating the voice (fetching
  *  and reading the song count in it, as the karaoke measures it), downloading the model, writing the lyrics. */
 const jobProgress = computed(() => {

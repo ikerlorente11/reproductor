@@ -1387,6 +1387,11 @@ a.rp-info-artist:hover { background: var(--rp-surface-2); }
 /* ---- lyrics written by the karaoke pack, and corrected by hand ---- */
 .rp-lyrics-gen { display: grid; gap: 10px; justify-items: center; max-width: 420px; margin: 0 auto; }
 .rp-lyrics-gen > p { margin: 0; }
+/* a message instead of lyrics: in the middle of what there is room for (the lines' padding is a share of the width, and
+   in the small player's card it pushed it down), from the top if it does not fit */
+.rp-lyrics .rp-lyrics-body.rp-lyrics-centered { display: flex; flex-direction: column; padding-top: 12px; padding-bottom: 12px; }
+.rp-lyrics .rp-lyrics-body.rp-lyrics-centered > :first-child { margin-top: auto; }
+.rp-lyrics .rp-lyrics-body.rp-lyrics-centered > :last-child { margin-bottom: auto; }
 .rp-lyrics-gen .rp-dl-bar { width: 100%; max-width: 320px; }
 .rp-lyrics-gen select.rp-input { padding: 5px 10px; font-size: 13px; }
 .rp-lyrics .rp-lyrics-body.rp-lyrics-editing { padding: 12px 4px; text-align: left; -webkit-mask: none; mask: none; scrollbar-width: thin; }
