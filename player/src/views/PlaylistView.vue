@@ -44,9 +44,9 @@
         <div v-if="rows.length > SEARCH_FROM" class="rp-songs-tools">
           <input v-model="songFilter" class="rp-search rp-search-small" type="search" placeholder="Buscar en la lista" aria-label="Buscar una canción en la lista"
                  @keydown.esc="songFilter = ''" />
-          <small v-if="query" class="rp-muted">{{ found.length }} de {{ rows.length }}</small>
+          <small v-if="query.length" class="rp-muted">{{ found.length }} de {{ rows.length }}</small>
         </div>
-        <p v-if="query && !found.length" class="rp-muted">Nada con «{{ songFilter.trim() }}» en esta lista.</p>
+        <p v-if="query.length && !found.length" class="rp-muted">Nada con «{{ songFilter.trim() }}» en esta lista.</p>
         <ol class="rp-tracks">
           <li v-for="r in shownRows" :key="r.song.key" :class="{ on: nowPlaying?.key === r.song.key }" @dblclick="play(songs, r.song)">
             <button class="rp-tplay" @click="play(songs, r.song)"><span class="rp-tnum">{{ r.n }}</span><span class="rp-ticon"><i :class="['rp-i', nowPlaying?.key === r.song.key && player.playing ? 'rp-i-pause' : 'rp-i-play']" aria-hidden="true"></i></span></button>
@@ -82,7 +82,7 @@
       <div class="rp-dialog rp-catinfo" role="dialog" aria-label="Discos y artistas de la lista">
         <h2 class="rp-h2">Discos y artistas <small class="rp-muted">{{ followed.length }}</small></h2>
         <p class="rp-muted rp-small">Sus canciones están en la lista. Lo que saque un artista puede entrar solo.</p>
-        <ol class="rp-entries">
+        <ol class="rp-entries rp-entries-sheet">
           <li v-for="(e, i) in followed" :key="e.id">
             <img v-if="e.cover" :src="e.cover" alt="" :class="['rp-entry-pic', { 'rp-round': e.kind === 'artist' }]" loading="lazy" />
             <span v-else class="rp-entry-pic rp-cover-none"><i class="rp-i rp-i-album" aria-hidden="true"></i></span>

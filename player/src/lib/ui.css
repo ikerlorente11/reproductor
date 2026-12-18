@@ -304,6 +304,9 @@
 .rp-entry-new { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; white-space: nowrap; cursor: pointer; }
 .rp-entry-new input { accent-color: var(--rp-accent); }
 .rp-entry-actions { display: inline-flex; gap: 4px; }
+/* in the list's «Discos y artistas» window: the name on its own line, what can be done below it */
+.rp-entries-sheet .rp-entry-text { flex: 1 1 calc(100% - 60px); }
+.rp-entries-sheet .rp-entry-actions { margin-left: auto; }
 .rp-tright { display: inline-flex; align-items: center; gap: 8px; }
 .rp-tracks li .rp-hover { opacity: 0; transition: opacity .12s; }
 .rp-tracks li:hover .rp-hover, .rp-tracks li .rp-hover:focus-within, .rp-tracks li .rp-hover:focus { opacity: 1; }
