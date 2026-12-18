@@ -90,9 +90,15 @@
         <h2 class="rp-h2">Canciones</h2>
         <p v-if="pl.songs.length > rows.length" class="rp-muted rp-small">
           {{ pl.songs.length - rows.length }} sin descargar no se pueden escuchar aquí (sí en la web, el escritorio o el móvil).</p>
+        <div v-if="rows.length > SEARCH_FROM" class="rp-songs-tools">
+          <input v-model="songFilter" class="rp-search rp-search-small" type="search" placeholder="Buscar en la lista" aria-label="Buscar una canción en la lista"
+                 @keydown.esc="songFilter = ''" />
+          <small v-if="query" class="rp-muted">{{ found.length }} de {{ rows.length }}</small>
+        </div>
+        <p v-if="query && !found.length" class="rp-muted">Nada con «{{ songFilter.trim() }}» en esta lista.</p>
         <ol class="rp-tracks">
-          <li v-for="(r, i) in shownRows" :key="r.song.key" :class="{ on: nowPlaying?.key === r.song.key }" @dblclick="play(songs, r.song)">
-            <button class="rp-tplay" @click="play(songs, r.song)"><span class="rp-tnum">{{ i + 1 }}</span><span class="rp-ticon"><i :class="['rp-i', nowPlaying?.key === r.song.key && player.playing ? 'rp-i-pause' : 'rp-i-play']" aria-hidden="true"></i></span></button>
+          <li v-for="r in shownRows" :key="r.song.key" :class="{ on: nowPlaying?.key === r.song.key }" @dblclick="play(songs, r.song)">
+            <button class="rp-tplay" @click="play(songs, r.song)"><span class="rp-tnum">{{ r.n }}</span><span class="rp-ticon"><i :class="['rp-i', nowPlaying?.key === r.song.key && player.playing ? 'rp-i-pause' : 'rp-i-play']" aria-hidden="true"></i></span></button>
             <span class="rp-tinfo"><span class="rp-ellipsis" @click="phone && play(songs, r.song)">{{ r.song.title }}</span>
               <small class="rp-muted rp-ellipsis"><PlaceMark :place="of(r.song)" />{{ r.song.artist }}<template v-if="r.song.album"> · {{ r.song.album }}</template></small></span>
             <span class="rp-tright">
@@ -105,7 +111,7 @@
               <button v-if="phone" class="rp-mini rp-tmore" aria-label="Más opciones" @click.stop="toggleRow"><i class="rp-i rp-i-more" aria-hidden="true"></i></button>
             </span>
           </li>
-          <li v-if="rows.length > shown" ref="end" class="rp-tracks-more rp-muted rp-small" aria-hidden="true"><span class="rp-spin"></span></li>
+          <li v-if="found.length > shown" ref="end" class="rp-tracks-more rp-muted rp-small" aria-hidden="true"><span class="rp-spin"></span></li>
         </ol>
         <PlaceLegend :places="rows.map((r) => of(r.song))" />
       </section>
@@ -167,9 +173,23 @@ const rows = computed(() => {
   return (pl.value?.songs || []).flatMap((item) => playlistSongs([item], stream).map((song) => ({ item, song })))
 })
 const songs = computed<Song[]>(() => rows.value.map((r) => r.song))
+/** a song looked for in a long list (a gym one of a thousand): by its title, artist or album, every word, without
+ *  accents nor case; each keeps its number in the list, and playing one plays the whole list from it */
+const SEARCH_FROM = 10
+const songFilter = ref('')
+const plain = (t: string) => (t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+const query = computed(() => plain(songFilter.value).split(/\s+/).filter(Boolean))
+const found = computed(() => {
+  const numbered = rows.value.map((r, i) => ({ ...r, n: i + 1 }))
+  if (!query.value.length) return numbered
+  return numbered.filter((r) => {
+    const text = plain(`${r.song.title} ${r.song.artist} ${r.song.album || ''}`)
+    return query.value.every((w) => text.includes(w))
+  })
+})
 /** the rows drawn: the first ones, more as one scrolls (a list of a thousand songs opens at once) */
 const { shown, end } = useGrowing()
-const shownRows = computed(() => rows.value.slice(0, shown.value))
+const shownRows = computed(() => found.value.slice(0, shown.value))
 /** the songs of the cloud (what «Guardar en este equipo» keeps) */
 const cloudPaths = computed(() => (pl.value?.songs || []).filter((s) => s.path && !s.stream).map((s) => s.path))
 /** songs not in the cloud yet (with «Descargar» on: what is still to come down) */
