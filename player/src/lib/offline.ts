@@ -31,6 +31,29 @@ export interface Progress { done: number; total: number; path?: string | null; e
 const BATCH_MS = 400
 
 const KEPT = 'reproductor.offline.kept'
+const WANTED = 'reproductor.offline.wanted'
+
+/** Something saved here before it is in the cloud: an album (Deezer's id), a song (Deezer's track) or an artist. */
+export interface Wanted { k: 'album' | 'song' | 'artist'; id: number }
+
+const ON_ITS_WAY = ['wanted', 'downloading']
+
+/** What of it is in the cloud already (its paths) and whether more is on its way. */
+async function arrived(api: Api, w: Wanted): Promise<{ paths: string[]; waiting: boolean }> {
+  if (w.k === 'album') {
+    const a = await api.album(w.id)
+    const paths = a.songs.flatMap((t) => (t.have === 'done' && t.file?.path ? [t.file.path] : []))
+    return { paths, waiting: ON_ITS_WAY.includes(a.mine?.status || '') || a.songs.some((t) => t.have === 'coming') }
+  }
+  if (w.k === 'song') {
+    // a song asked for on its own is its own release: -its track
+    const r = await api.release(-w.id)
+    return { paths: (r.files || []).flatMap((f) => (f.path ? [f.path] : [])), waiting: ON_ITS_WAY.includes(r.status) }
+  }
+  const page = await api.artist(w.id, true)
+  const paths = page.releases.filter((r) => r.status === 'done').flatMap((r) => (r.files || []).flatMap((f) => (f.path ? [f.path] : [])))
+  return { paths, waiting: page.releases.some((r) => ON_ITS_WAY.includes(r.status)) }
+}
 
 export class Offline {
   readonly backend: OfflineBackend
@@ -42,6 +65,8 @@ export class Offline {
     queued: new Set<string>(),
     /** playlists kept downloaded (their ids) */
     kept: [] as number[],
+    /** what is saved here once it reaches the cloud (Wanted) */
+    wanted: [] as Wanted[],
     error: '',
     /** the copies that could not be made the last time they were asked, and why (by path) */
     failed: {} as Record<string, string>
@@ -52,6 +77,7 @@ export class Offline {
   constructor(backend: OfflineBackend) {
     this.backend = backend
     try { this.state.kept = JSON.parse(localStorage.getItem(KEPT) || '[]') } catch (_) {}
+    try { this.state.wanted = JSON.parse(localStorage.getItem(WANTED) || '[]') } catch (_) {}
     backend.onProgress((p) => {
       this.news.push(p)
       if (!this.newsTimer) this.newsTimer = setTimeout(() => this.apply(), BATCH_MS)
@@ -120,6 +146,46 @@ export class Offline {
     this.state.kept = on ? [...new Set([...this.state.kept, id])] : this.state.kept.filter((k) => k !== id)
     try { localStorage.setItem(KEPT, JSON.stringify(this.state.kept)) } catch (_) {}
   }
+
+  // ---- «Guardar en este equipo» of what is not in the cloud yet: the cloud downloads it and, once there, it is copied
+  // here by itself (one touch, without coming back). An album or a song is waited for until its download ends; an
+  // artist stays (what is downloaded of them later comes here too), until its copy is taken away. ----
+
+  isWanted(w: Wanted): boolean { return this.state.wanted.some((x) => x.k === w.k && x.id === w.id) }
+  want(w: Wanted) {
+    if (!this.isWanted(w)) this.state.wanted = [...this.state.wanted, { k: w.k, id: w.id }]
+    this.saveWanted()
+  }
+  unwant(w: Wanted) {
+    this.state.wanted = this.state.wanted.filter((x) => !(x.k === w.k && x.id === w.id))
+    this.saveWanted()
+  }
+  private saveWanted() {
+    try { localStorage.setItem(WANTED, JSON.stringify(this.state.wanted)) } catch (_) {}
+  }
+
+  /** What is wanted here and has reached the cloud is copied; what is no longer on its way stops being waited for. */
+  async syncWanted(api: Api): Promise<void> {
+    if (this.syncing) { this.syncAgain = true; return }
+    this.syncing = true
+    try {
+      for (const w of [...this.state.wanted]) {
+        try {
+          const { paths, waiting } = await arrived(api, w)
+          await this.check(paths)
+          await this.download(paths, false)
+          if (!waiting && w.k !== 'artist') this.unwant(w)
+        } catch (err: any) {
+          if (err?.status === 404) this.unwant(w)   // gone (or never asked for, a song had already)
+        }
+      }
+    } finally {
+      this.syncing = false
+      if (this.syncAgain) { this.syncAgain = false; await this.syncWanted(api) }
+    }
+  }
+  private syncing = false
+  private syncAgain = false
 
   /** The playlists kept downloaded get what they have now and is not on the device yet. */
   async syncKept(api: Api): Promise<void> {

@@ -26,7 +26,9 @@
                     :aria-label="missing === album.songs.length ? `Descargar el disco a ${where}` : `Descargar a ${where} las ${missing} canciones que faltan`" @click="download">
               <span v-if="busy" class="rp-spin"></span><i v-else class="rp-i rp-i-cloud-down" aria-hidden="true"></i><span class="rp-hero-dl-text"> Descargar{{ missing === album.songs.length ? '' : ` ${missing} que faltan` }}</span>
             </button>
-            <OfflineButton :paths="songs.map((s) => s.path)" />
+            <!-- this device's: also what is not in the cloud yet (it comes down to it and is copied here by itself) -->
+            <OfflineButton :paths="songs.map((s) => s.path)" :wanted="{ k: 'album', id: album.id }" :missing="canDownload ? missing : 0"
+                           :coming="comingSongs" @want="saveHere" />
             <span v-if="badge" :class="['rp-badge', 'rp-badge-big', `rp-badge-${album.mine!.status}`]" :title="label.hint">{{ label.text }}</span>
             <AddToPlaylist kind="release" :id="album.id" :followed="album.followed" />
             <CatalogInfo kind="release" :id="album.id" :name="album.title" />
@@ -63,7 +65,7 @@ import { usePlaces } from './PlaceMark.vue'
 
 /** Any release of the catalogue: mine (downloaded, on its way, left out) or not; each song with what I have. */
 const props = defineProps<{ id: number }>()
-const { api, state, go, notify, refreshFollows, remove, where, files } = useStore()
+const { api, state, go, notify, refreshFollows, refreshDownloads, remove, where, here, files, offline } = useStore()
 const { ofHit, summary } = usePlaces()
 const album = ref<AlbumPage | null>(null)
 const error = ref('')
@@ -104,6 +106,19 @@ async function download() {
     await Promise.all([load(), refreshFollows()])
   } catch (err: any) { notify(err?.message || String(err), true) } finally { busy.value = false }
 }
+/** «Guardar en este equipo» of what is not in the cloud: the cloud downloads it, and once there it is copied here. */
+async function saveHere() {
+  const a = album.value
+  if (!a || !offline) return
+  busy.value = true
+  try {
+    await api.choose(props.id, 'download')
+    offline.want({ k: 'album', id: a.id })
+    notify(`Bajando «${a.title}» a ${where}: se guardará en ${here} en cuanto llegue.`)
+    offline.download(songs.value.map((s) => s.path)).catch(() => {})   // what is in the cloud already, now
+    await Promise.all([load(), refreshFollows(), refreshDownloads()])
+  } catch (err: any) { notify(err?.message || String(err), true) } finally { busy.value = false }
+}
 async function removeAlbum() {
   const a = album.value
   if (!a) return
@@ -115,6 +130,7 @@ async function skip() {
 
 // While something of it is on its way, look again every few seconds.
 let timer: any = null
+const comingSongs = computed(() => (album.value?.songs || []).filter((t) => t.have === 'coming').length)
 const coming = computed(() => ['wanted', 'downloading'].includes(album.value?.mine?.status || '') || (album.value?.songs || []).some((t) => t.have === 'coming'))
 watch(coming, (on) => {
   clearInterval(timer)

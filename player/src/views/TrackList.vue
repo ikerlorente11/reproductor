@@ -30,6 +30,11 @@
         <button v-else-if="!t.have" class="rp-mini rp-hover" :title="downloadTitle" :aria-label="downloadTitle" :disabled="busy.has(t.id)" @click="download(t)">
           <span v-if="busy.has(t.id)" class="rp-spin"></span><template v-else><i :class="['rp-i', cloud ? 'rp-i-cloud-down' : 'rp-i-download']" aria-hidden="true"></i></template>
         </button>
+        <!-- this device's (an app with a server): one touch, even if it is not in the cloud yet (it comes down to it and is
+             copied here by itself) -->
+        <button v-if="canKeep(t)" class="rp-mini rp-hover" :title="keepTitle(t)" :aria-label="keepTitle(t)" :disabled="busy.has(t.id)" @click="keepHere(t)">
+          <i class="rp-i rp-i-save" aria-hidden="true"></i>
+        </button>
         <button v-if="songOf(t)" :class="['rp-mini', 'rp-like', { 'rp-hover': !isLiked(songOf(t)), on: isLiked(songOf(t)) }]"
                 :title="isLiked(songOf(t)) ? 'Quitar de Me gusta' : 'Me gusta'" :aria-pressed="isLiked(songOf(t))" @click="toggleLike(songOf(t)!)">
           <i :class="['rp-i', isLiked(songOf(t)) ? 'rp-i-heart-fill' : 'rp-i-heart']" aria-hidden="true"></i></button>
@@ -130,6 +135,32 @@ function playHit(t: TrackHit) {
 }
 async function removeSong(t: TrackHit) {
   if (await remove({ title: `¿Borrar «${t.title}»?`, paths: [t.file?.path] })) emit('changed')
+}
+// ---- «Guardar en este equipo», song by song (an app connected to a server) ----
+const keeps = computed(() => !!offline && !!cloud)
+watch(held, (list) => { if (keeps.value) offline!.check(list.map((t) => t.file!.path)).catch(() => {}) }, { immediate: true })
+/** not on this device yet: in the cloud (copied now) or not had at all (downloaded to the cloud, then copied) */
+const canKeep = (t: TrackHit) => keeps.value && ((t.have === 'done' && !!t.file && !offline!.has(t.file.path) && !offline!.state.queued.has(t.file.path)) || !t.have)
+const keepTitle = (t: TrackHit) => (t.have ? `Guardar en ${here}: sonará sin conexión`
+  : `Guardar en ${here}: se baja a ${cloud} y se copia aquí sola en cuanto llegue`)
+async function keepHere(t: TrackHit) {
+  if (t.have === 'done' && t.file) {
+    try { await offline!.download([t.file.path]); notify(`Guardando «${t.title}» en ${here}.`) } catch (err: any) { notify(err?.message || String(err), true) }
+    return
+  }
+  busy.add(t.id)
+  try {
+    await api.downloadSong(t.id)
+    offline!.want({ k: 'song', id: t.id })
+    notify(`Bajando «${t.title}» a ${cloud}: se guardará en ${here} en cuanto llegue.`)
+    emit('changed')
+    refreshFollows()
+    refreshDownloads()
+  } catch (err: any) {
+    notify(err?.message || String(err), true)
+  } finally {
+    busy.delete(t.id)
+  }
 }
 async function download(t: TrackHit) {
   busy.add(t.id)

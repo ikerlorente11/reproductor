@@ -453,7 +453,12 @@ async function refreshDownloads() {
     if (finished.length === 1) notify(`Descargado: «${finished[0].title}».`)
     else if (finished.length > 1) notify(`${finished.length} descargas terminadas.`)
     // Something started or ended: the counts on every page move too.
-    if (before !== JSON.stringify(d.active.map((r) => [r.release_id, r.status]))) { refreshFollows(); refreshAlbums() }
+    if (before !== JSON.stringify(d.active.map((r) => [r.release_id, r.status]))) {
+      refreshFollows()
+      refreshAlbums()
+      // what was asked to be saved on this device and has just reached the cloud is copied here
+      if (offline?.state.wanted.length) offline.syncWanted(api).catch(() => {})
+    }
   } catch (_) { /* the follows' error already shows */ }
 }
 /** What there is of artists not followed (releases and songs downloaded by hand, or that were here
@@ -869,7 +874,12 @@ onMounted(() => {
 // the playlists kept on the device get what was added to them (on connecting, then every 10 minutes)
 let keepTimer: any = null
 if (offline) {
-  const keep = () => { if (state.connected) offline.syncKept(api).catch(() => {}) }
+  const keep = () => {
+    if (!state.connected) return
+    offline.syncKept(api).catch(() => {})
+    // what is saved here once it reaches the cloud: what arrived while the app was closed, too
+    if (offline.state.wanted.length) offline.syncWanted(api).catch(() => {})
+  }
   watch(() => state.connected, (on) => { if (on) keep() })
   keepTimer = setInterval(keep, 600000)
 }

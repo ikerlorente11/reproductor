@@ -30,9 +30,13 @@
             <button :class="['rp-btn', 'rp-state', { on: followed }]"
                     :title="followed ? 'Lo sigues: está en tu biblioteca. Pulsa para dejar de seguirlo' : 'Seguir: lo pone en tu biblioteca, sin descargar nada'"
                     @click="toggleFollow">{{ followed ? 'Siguiendo' : 'Seguir' }}</button>
-            <button :class="['rp-act', { on: !!page.follow }]" :aria-expanded="editing" :aria-label="page.follow ? 'Se descarga' : 'Descargar'"
+            <button :class="['rp-act', { on: !!page.follow }]" :aria-expanded="editing && !hereToo" :aria-label="page.follow ? 'Se descarga' : 'Descargar'"
                     :title="page.follow ? `Se descarga en ${where}: su música y lo nuevo que saque. Pulsa para cambiar qué se descarga` : `Descargar su música a ${where}, y lo nuevo que saque`"
-                    @click="editing = !editing"><i class="rp-i rp-i-cloud-down" aria-hidden="true"></i></button>
+                    @click="hereToo = false; editing = !editing"><i class="rp-i rp-i-cloud-down" aria-hidden="true"></i></button>
+            <!-- this device's: what is downloaded of them, and what comes later; not downloaded yet, the same choice of what
+                 to download, and it is copied here as it reaches the cloud -->
+            <OfflineButton :paths="songs.map((s) => s.path)" :wanted="{ k: 'artist', id: page.id }" :missing="artistMissing" :coming="artistComing"
+                           @want="hereToo = true; editing = true" />
             <AddToPlaylist kind="artist" :id="page.id" :followed="!!page.follow" />
             <CatalogInfo kind="artist" :id="page.id" :name="page.name" />
             <ActionMenu :items="[
@@ -46,8 +50,8 @@
         </div>
       </header>
 
-      <RulesEditor v-if="editing" :initial="page.follow" :busy="saving" :save-label="page.follow ? 'Guardar' : 'Descargar'"
-                   @save="saveRules" @cancel="editing = false" />
+      <RulesEditor v-if="editing" :initial="page.follow" :busy="saving" :save-label="page.follow ? 'Guardar' : hereToo ? `Descargar y guardar en ${here}` : 'Descargar'"
+                   @save="saveRules" @cancel="editing = false; hereToo = false" />
 
       <p v-if="page.follow?.check_error" class="rp-banner rp-banner-error">La última revisión falló: {{ page.follow.check_error }}</p>
       <p v-if="pending" class="rp-muted rp-small"><span class="rp-spin"></span> Mirando sus {{ page.releases.length }} lanzamientos para ver qué se descargaría…</p>
@@ -133,13 +137,16 @@ import ActionMenu from './ActionMenu.vue'
 import AddToPlaylist from './AddToPlaylist.vue'
 import SelectionBar from './SelectionBar.vue'
 import CatalogInfo from './CatalogInfo.vue'
+import OfflineButton from './OfflineButton.vue'
 import { recordingKeys } from '../lib/discography'
 
 const props = defineProps<{ id: number }>()
-const { api, state, go, notify, refreshFollows, remove, where, files } = useStore()
+const { api, state, go, notify, refreshFollows, remove, where, here, files, offline } = useStore()
 const page = ref<ArtistPage | null>(null)
 const error = ref('')
 const editing = ref(false)
+/** the rules being chosen are for «Guardar en este equipo»: once followed, what reaches the cloud is copied here */
+const hereToo = ref(false)
 const saving = ref(false)
 const askUnfollow = ref(false)
 const busy = ref<number | null>(null)
@@ -151,6 +158,10 @@ const songs = computed(() => [...(page.value?.releases || [])]
   .filter((r) => r.status === 'done')
   .sort((a, b) => (a.date || '').localeCompare(b.date || ''))
   .flatMap(releaseSongs))
+// What «Guardar en este equipo» would wait for: not downloaded yet (what following would download), or on its way.
+const tracksOf = (list: Release[]) => list.reduce((n, r) => n + (r.tracks || 1), 0)
+const artistMissing = computed(() => (page.value?.follow ? 0 : tracksOf((page.value?.releases || []).filter((r) => r.status === 'preview-wanted' || r.status === 'preview-pending'))))
+const artistComing = computed(() => tracksOf((page.value?.releases || []).filter((r) => ['wanted', 'downloading'].includes(r.status))))
 // ---- «Populares»: their most listened songs (5, or 10 with «Ver más»): Deezer's list, or without one, the songs of
 // their discography most listened to (the server's /top) ----
 const streams = computed(() => !!files?.stream)
@@ -349,7 +360,16 @@ async function saveRules(rules: Rules) {
     await Promise.all([refreshFollows(), load()])
     // downloading an artist also puts them in one's library
     if (!was && page.value) setSaved('artist', page.value.id, true, { name: page.value.name, picture: page.value.picture, note: 'Artista' })
-    notify(was ? 'Hecho: se revisa ahora con las nuevas reglas.' : `Descargando a ${page.value?.name} en ${where}: su música y lo nuevo que saque.`)
+    // «Guardar en este equipo»: what reaches the cloud of them (now and later) is copied here
+    const alsoHere = hereToo.value && !!offline
+    if (alsoHere) {
+      offline!.want({ k: 'artist', id: props.id })
+      offline!.download(songs.value.map((s) => s.path)).catch(() => {})
+    }
+    hereToo.value = false
+    notify(was ? 'Hecho: se revisa ahora con las nuevas reglas.'
+      : alsoHere ? `Descargando a ${page.value?.name} en ${where}: se guardará en ${here} según vaya llegando, y también lo nuevo que saque.`
+        : `Descargando a ${page.value?.name} en ${where}: su música y lo nuevo que saque.`)
   } catch (err: any) {
     notify(err?.message || String(err), true)
   } finally {
