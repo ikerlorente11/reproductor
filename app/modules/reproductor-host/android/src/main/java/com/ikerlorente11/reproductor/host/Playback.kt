@@ -21,6 +21,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -354,7 +355,10 @@ class Playback(
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            val cause = error.cause?.message?.takeIf { it.isNotBlank() }
+            // what this app's own server said (its `detail`: why YouTube did not give the song), rather than «Response code: 500»
+            val detail = (error.cause as? HttpDataSource.InvalidResponseCodeException)?.responseBody?.takeIf { it.isNotEmpty() }
+                ?.let { try { JSONObject(String(it)).optString("detail") } catch (_: Exception) { null } }?.takeIf { it.isNotBlank() }
+            val cause = detail ?: error.cause?.message?.takeIf { it.isNotBlank() }
             // the songs from YouTube come through this app's own server, so no network looks like its error (500): asked
             val offline = error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
                 error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT || !online()

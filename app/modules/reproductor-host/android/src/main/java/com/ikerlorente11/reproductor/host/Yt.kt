@@ -135,12 +135,13 @@ class Yt(private val client: OkHttpClient) {
     }
 
     /** The video's audio (opus, the best; `m4a`: AAC in MP4, to keep it as a file): its address, kept until a little
-     *  before it expires. */
-    fun audioOf(video: String, m4a: Boolean = false): String {
+     *  before it expires. `fresh`: another one, asked for with a new visit (the one kept stopped serving). */
+    fun audioOf(video: String, m4a: Boolean = false, fresh: Boolean = false): String {
         val key = if (m4a) "$video/m4a" else video
+        if (fresh) audio.remove(key)
         audio[key]?.takeIf { System.currentTimeMillis() < it.until }?.let { return it.url }
         for (retry in listOf(false, true)) {
-            val s = session(retry)
+            val s = session(retry || fresh)
             val t = System.currentTimeMillis()
             val data = post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", JSONObject()
                 .put("context", JSONObject().put("client", JSONObject().put("clientName", "VISIONOS").put("clientVersion", "1.02").put("deviceMake", "Apple")
@@ -181,15 +182,23 @@ class Yt(private val client: OkHttpClient) {
             Log.i(TAG, "yt: principio de $video ya preparado ($asked)")
             return Piece(206, prepared.mime, ByteArrayInputStream(prepared.bytes), prepared.bytes.size.toLong(), "bytes 0-${prepared.bytes.size - 1}/${prepared.total}")
         }
-        val url = audioOf(video)
-        val res = client.newCall(Request.Builder().url(url).header("User-Agent", VISION_UA).header("Range", limit(asked)).build()).execute()
-        Log.i(TAG, "yt: trozo $asked de $video: respuesta en ${System.currentTimeMillis() - t} ms")
+        val get = { url: String -> client.newCall(Request.Builder().url(url).header("User-Agent", VISION_UA).header("Range", limit(asked)).build()).execute() }
+        var res = get(audioOf(video))
+        Log.i(TAG, "yt: trozo $asked de $video: respuesta ${res.code} en ${System.currentTimeMillis() - t} ms")
+        if (!res.isSuccessful && res.code != 416) {
+            // the address no longer serves (expired early, another network, a visit YouTube no longer takes): once more
+            // with a new visit and a new address, here, before the player sees an error (a song whose start was
+            // prepared played that start and stopped at its second piece)
+            res.close()
+            res = get(audioOf(video, fresh = true))
+            Log.i(TAG, "yt: trozo $asked de $video con otra dirección: respuesta ${res.code} en ${System.currentTimeMillis() - t} ms")
+        }
         if (!res.isSuccessful) {
-            // the address no longer serves (expired early): forgotten, so the next piece asks for another
+            // forgotten, so the next piece asks for another
             audio.remove(video)
             val code = res.code
             res.close()
-            throw IllegalStateException("el audio respondió $code")
+            throw IllegalStateException("el audio de YouTube respondió $code")
         }
         val body = res.body!!
         return Piece(res.code, res.header("Content-Type") ?: "audio/webm", body.byteStream(), body.contentLength(), res.header("Content-Range"))
@@ -200,15 +209,17 @@ class Yt(private val client: OkHttpClient) {
         var start = 0L
         var total = -1L
         var again = true
+        var fresh = false
         to.outputStream().use { out ->
             while (total < 0 || start < total) {
-                val url = audioOf(video, true)
+                val url = audioOf(video, true, fresh)
+                fresh = false
                 val res = client.newCall(Request.Builder().url(url).header("User-Agent", VISION_UA).header("Range", "bytes=$start-${start + PIECE - 1}").build()).execute()
                 res.use {
                     if (!res.isSuccessful) {
-                        // the address stopped serving: once more with a new one
+                        // the address stopped serving: once more with a new one (and a new visit)
                         audio.remove("$video/m4a")
-                        if (again) { again = false; return@use }
+                        if (again) { again = false; fresh = true; return@use }
                         throw IllegalStateException("el audio respondió ${res.code}")
                     }
                     total = res.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: (start + (res.body?.contentLength() ?: 0))
