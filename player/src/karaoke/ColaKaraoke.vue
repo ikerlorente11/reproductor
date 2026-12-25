@@ -15,6 +15,7 @@
             <img v-if="s.cover" :src="s.cover" alt="" class="rk-cover" loading="lazy" />
             <span v-else class="rk-cover rk-cover-none"><i class="rp-i rp-i-music" aria-hidden="true"></i></span>
             <span class="rk-fila-main"><strong class="rp-ellipsis">{{ s.title }}</strong><small class="rp-muted rp-ellipsis">{{ [s.artist, s.album].filter(Boolean).join(' · ') }}</small></span>
+            <span v-if="etiquetaLetra(s.key)" :class="['rk-tag', etiquetaLetra(s.key)!.clase]" :title="etiquetaLetra(s.key)!.title">{{ etiquetaLetra(s.key)!.text }}</span>
             <span v-if="procesado?.preparada(s.key)" class="rk-ok rp-small" title="Ya preparada en este equipo: se canta al momento">Preparada</span>
             <span class="rp-muted rp-small">{{ fmtTime(s.duration) }}</span>
             <button class="rp-btn rp-small" @click="elegir(s)"><i class="rp-i rp-i-add" aria-hidden="true"></i> A la cola</button>
@@ -28,6 +29,7 @@
             <img v-if="s.cover" :src="s.cover" alt="" class="rk-cover" loading="lazy" />
             <span v-else class="rk-cover rk-cover-none"><i class="rp-i rp-i-music" aria-hidden="true"></i></span>
             <span class="rk-fila-main"><strong class="rp-ellipsis">{{ s.title }}</strong><small class="rp-muted rp-ellipsis">{{ [s.artist, s.album].filter(Boolean).join(' · ') }}</small></span>
+            <span v-if="etiquetaLetra(s.key)" :class="['rk-tag', etiquetaLetra(s.key)!.clase]" :title="etiquetaLetra(s.key)!.title">{{ etiquetaLetra(s.key)!.text }}</span>
             <span v-if="procesado?.preparada(s.key)" class="rk-ok rp-small" title="Ya preparada en este equipo: se canta al momento">Preparada</span>
             <span class="rp-muted rp-small">{{ fmtTime(s.duration) }}</span>
             <button class="rp-btn rp-small" @click="elegir(s)"><i class="rp-i rp-i-add" aria-hidden="true"></i> A la cola</button>
@@ -61,7 +63,10 @@
               <span v-if="t.diversion" class="rk-tag">Diversión · sin puntos</span>
               <span v-else :class="['rk-tag', 'rk-tag-nivel', `rk-nivel-${nivelDe(t)}`]" title="Cuánto te ayuda a acercar tu voz a la melodía">Nivel {{ NOMBRE_NIVEL[nivelDe(t)].toLowerCase() }}</span>
               <EstrellasDificultad v-if="mesa.dificultad(t)" :dificultad="mesa.dificultad(t)!" />
-              <span v-if="t.letra === 'no'" class="rk-tag rk-tag-mal" title="Se puede cantar, pero en pantalla no saldrá la letra">Sin letra</span>
+              <span v-if="t.encaje === 'hecho'" class="rk-tag rk-tag-bien" title="Cada palabra sale cuando se canta en esta grabación">Letra cuadrada</span>
+              <span v-else-if="t.encaje === 'oida'" class="rk-tag rk-tag-ojo" title="Escrita escuchando la voz: puede llevar alguna palabra mal">Letra de oído</span>
+              <span v-else-if="mesa.porEncajar(t)" class="rk-tag" title="Se escucha la voz para poner cada palabra en su momento">Letra por cuadrar</span>
+              <span v-else-if="t.letra === 'no'" class="rk-tag rk-tag-mal" title="Se puede cantar, pero en pantalla no saldrá la letra">Sin letra</span>
               <span v-else-if="t.letra === 'texto'" class="rk-tag rk-tag-ojo" title="Saldrá la letra entera, no línea a línea">Letra sin sincronizar</span>
             </span>
           </span>
@@ -160,6 +165,14 @@ watch(q, (v) => {
   }, 350)
 })
 
+// ---- whether each one has lyrics, before choosing it ----
+const etiquetaLetra = (clave: string) => mesa.etiquetaLetra(clave)
+let mirarTimer: any = null
+watch([locales, catalogo], () => {
+  clearTimeout(mirarTimer)
+  mirarTimer = setTimeout(() => mesa.mirarSiTienen([...locales.value, ...catalogo.value].map((s) => cancionMesa(s))), 500)
+})
+
 // ---- adding and changing ----
 const eligiendo = ref<CancionMesa | null>(null)
 const editando = ref<Turno | null>(null)
@@ -199,7 +212,12 @@ function estado(t: Turno): Visto {
   const w = procesado.trabajo(t.cancion.key)
   if (!w) return { text: 'En espera', clase: 'rp-muted' }
   switch (w.estado) {
-    case 'lista': return { text: 'Lista', clase: 'rk-ok' }
+    case 'lista': {
+      if (!mesa.porEncajar(t)) return { text: 'Lista', clase: 'rk-ok' }
+      const l = procesado.state.letras[t.cancion.key]
+      if (l?.estado === 'modelo') return { text: `Descargando lo que escucha la letra (solo la primera vez) · ${Math.round(l.progreso * 100)} %`, bar: l.progreso }
+      return { text: `Cuadrando la letra · ${Math.round((l?.estado === 'transcribiendo' ? l.progreso : 0) * 100)} %`, bar: l?.estado === 'transcribiendo' ? l.progreso : 0 }
+    }
     // why, in sight (a song that does not come, a pack that fails…): it says what to do about it
     case 'error': return { text: 'No se pudo preparar', clase: 'rk-mal', motivo: w.error || '', reintentar: true }
     case 'pendiente': { const s = esperas.value[t.cancion.key]; return { text: s ? `Lista ${enMinutos(s)}` : 'En espera', clase: 'rp-muted' } }
@@ -212,5 +230,5 @@ async function reintentar(t: Turno) {
 }
 
 onMounted(() => { if (!mesa.state.cola.length) caja.value?.focus() })
-onBeforeUnmount(() => clearTimeout(timer))
+onBeforeUnmount(() => { clearTimeout(timer); clearTimeout(mirarTimer) })
 </script>

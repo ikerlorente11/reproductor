@@ -79,6 +79,8 @@ export interface KaraokeBackend {
   /** the cache's limit (bytes; null: the default, 5 GB) */
   setLimite(bytes: number | null): Promise<void>
   vaciar(): Promise<void>
+  /** somebody is singing: what is prepared meanwhile gives way (the sound and the drawing go first) */
+  cantando?(si: boolean): Promise<void>
   /** the pack writing the lyrics no source has (0.2.0 on), when the app can */
   letras?: LetrasBackend
 }
@@ -131,6 +133,8 @@ export class KaraokeProcesado {
     error: '',
     /** how each song of the queue goes, by its key */
     trabajos: {} as Record<string, Trabajo>,
+    /** how the listening of each song goes (its lyrics fitted to its voice), by its key */
+    letras: {} as Record<string, Trabajo>,
     /** the songs prepared (null until known, or if the app cannot say) */
     preparadas: null as Preparada[] | null
   })
@@ -138,6 +142,7 @@ export class KaraokeProcesado {
   constructor(backend: KaraokeBackend) {
     this.backend = backend
     backend.onInstallProgress((p) => { this.state.progress = p })
+    backend.letras?.onTrabajo((t) => { this.state.letras[t.clave] = t })
     backend.onTrabajo((t) => {
       this.state.trabajos[t.clave] = t
       // a song finished (or failed) changes the cache and which one is being processed

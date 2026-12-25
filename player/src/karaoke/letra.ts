@@ -69,6 +69,7 @@ const ANTES = 0.4
 export function finCanto(lineas: Linea[], i: number, notas: Nota[]): number {
   const l = lineas[i]
   if (!l) return 0
+  if (l.e != null) return l.e
   let siguiente = Infinity
   for (let k = i + 1; k < lineas.length; k++) if (conPalabras(lineas[k])) { siguiente = lineas[k].t; break }
   const largo = Math.min(10, Math.max(4, 2 + 0.6 * l.text.split(/\s+/).reduce((s, w) => s + silabas(w), 0)))
@@ -106,6 +107,64 @@ export function lineaMostrada(lineas: Linea[], notas: Nota[], t: number): number
   let k = i - 1
   while (k > 0 && !conPalabras(lineas[k])) k--
   return conPalabras(lineas[k]) && t < finCanto(lineas, k, notas) ? k : i
+}
+
+/**
+ * The bars to sing, once the lyrics are fitted to the voice (their words have times): only where there are words (not the
+ * choirs, the hums nor what the separation leaves in the breaks), and about one a syllable. The melody measured comes in
+ * more pieces than are sung (each slide and wobble, a piece): the closest ones in a row are joined, never across a real
+ * jump of the melody.
+ */
+export function barrasDeLetra(notas: Nota[], lineas: Linea[]): Nota[] {
+  const out: Nota[] = []
+  let k = 0
+  for (const l of lineas) {
+    if (!l.palabras?.length) continue
+    const fin = l.e ?? l.palabras[l.palabras.length - 1].e
+    const suyas: Nota[] = []
+    for (; k < notas.length; k++) {
+      const medio = (notas[k].a + notas[k].b) / 2
+      if (medio < l.t - 0.2) continue
+      if (medio > fin + 0.25) break
+      suyas.push({ ...notas[k] })
+    }
+    const cuantas = Math.max(1, l.palabras.reduce((s, p) => s + silabas(p.w), 0))
+    const dura = (n: Nota) => n.b - n.a
+    for (;;) {
+      let mejor = -1
+      let min = Infinity
+      for (let i = 0; i + 1 < suyas.length; i++) {
+        const [x, y] = [suyas[i], suyas[i + 1]]
+        const hueco = y.a - x.b
+        const salto = Math.abs(x.n - y.n)
+        const corta = Math.min(dura(x), dura(y))
+        if (hueco > 0.2 || (salto > 2 && corta >= 0.12)) continue
+        // a scrap (under a tenth of a second) always goes with its neighbour; the rest, while there are too many
+        if (corta >= 0.1 && suyas.length <= cuantas) continue
+        const c = salto + corta * 4 + hueco * 4
+        if (c < min) { min = c; mejor = i }
+      }
+      if (mejor < 0) break
+      const [x, y] = [suyas[mejor], suyas[mejor + 1]]
+      suyas.splice(mejor, 2, { a: x.a, b: y.b, n: dura(x) >= dura(y) ? x.n : y.n })
+    }
+    out.push(...suyas.filter((n) => dura(n) >= 0.08))
+  }
+  return out
+}
+
+/** How far the filling of a line goes at second `t` (0–1 of its characters), by its words' own times. */
+export function rellenoPalabras(l: Linea, t: number): number {
+  const ps = l.palabras
+  if (!ps?.length) return 0
+  const largo = ps.reduce((s, p) => s + p.w.length + 1, -1)
+  let chars = 0
+  for (const p of ps) {
+    if (t < p.t) return Math.min(1, chars / largo)
+    if (t < p.e) return Math.min(1, (chars + (p.w.length * (t - p.t)) / Math.max(0.01, p.e - p.t)) / largo)
+    chars += p.w.length + 1
+  }
+  return 1
 }
 
 /** About how many syllables a word has (groups of vowels; at least one): what it takes to sing it. */

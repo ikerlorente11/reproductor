@@ -23,6 +23,7 @@
             <small class="rp-muted rp-ellipsis">{{ [p.cancion?.artist, cuando(p.usado)].filter(Boolean).join(' · ') }}</small>
             <span class="rk-tags">
               <span v-if="enCola.has(p.clave)" class="rk-tag">En la cola</span>
+              <span v-if="etiquetaLetra(p.clave)" :class="['rk-tag', etiquetaLetra(p.clave)!.clase]" :title="etiquetaLetra(p.clave)!.title">{{ etiquetaLetra(p.clave)!.text }}</span>
               <EstrellasDificultad v-if="dificultadDe(p)" :dificultad="dificultadDe(p)!" />
               <span v-if="!p.cancion" class="rk-tag rk-tag-ojo" title="Se preparó antes de que se guardaran sus datos: búscala arriba, en la Cola, para añadirla">Sin datos</span>
             </span>
@@ -99,6 +100,8 @@ const vistas = computed(() => {
   const palabras = plano(q.value.trim()).split(/\s+/).filter(Boolean)
   return lista.value.filter((p) => { const t = plano(`${p.nombre} ${p.cancion?.artist || ''} ${p.cancion?.album || ''}`); return palabras.every((w) => t.includes(w)) })
 })
+const etiquetaLetra = (clave: string) => mesa.etiquetaLetra(clave)
+watch(vistas, (l) => mesa.mirarSiTienen(l.flatMap((p) => (p.cancion ? [p.cancion] : []))), { immediate: true })
 const enCola = computed(() => new Set(mesa.state.cola.map((t) => t.cancion.key)))
 const cache = computed(() => procesado?.state.status?.cache || null)
 const gb = (b: number) => (b >= 1e9 ? `${(b / 1e9).toFixed(1).replace('.', ',')} GB` : `${Math.round(b / 1e6)} MB`)

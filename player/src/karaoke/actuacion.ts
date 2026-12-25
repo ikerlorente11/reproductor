@@ -10,7 +10,14 @@
 import type { Forma } from './mesa.ts'
 
 /** A line of the lyrics: when it starts (seconds of the song, the lyrics' offset applied) and its text. */
-export interface Linea { t: number; text: string }
+export interface Linea {
+  t: number
+  text: string
+  /** when its singing ends, and each of its words' times, once fitted to the voice (encaje.ts) */
+  e?: number
+  palabras?: PalabraLinea[]
+}
+export interface PalabraLinea { t: number; e: number; w: string }
 
 /** A microphone: the input device and its channel (a mixer with two microphones gives one per channel). */
 export interface MicInput { deviceId: string; channel: number }

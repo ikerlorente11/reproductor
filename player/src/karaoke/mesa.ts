@@ -7,6 +7,7 @@ import { inject, reactive, watch, type InjectionKey } from 'vue'
 import type { Song } from '../lib/library.ts'
 import type { KaraokeProcesado, Pedido } from './procesado.ts'
 import type { Linea } from './actuacion.ts'
+import { encajar } from './encaje.ts'
 import { dificultadDe, type Dificultad } from './dificultad.ts'
 import { notaEn, notas, plegar, type Nota } from './melodia.ts'
 
@@ -81,11 +82,14 @@ export interface Turno extends Forma {
    *  shift applied) or only the text */
   lineas?: Linea[] | null
   texto?: string | null
+  /** the lyrics against this recording's voice: `hecho`, each line and word where it is sung (`oida`: written from what
+   *  was heard, no source had them); `no`: it could not be, they go as they came. None: still to do */
+  encaje?: 'hecho' | 'oida' | 'no'
   alta: number
 }
 
 /** A song's lyrics as the app finds them (the player's Lyrics): line by line, the text, and a shift (+: later). */
-export interface LetraHallada { synced?: Linea[] | null; plain?: string | null; offset?: number }
+export interface LetraHallada { synced?: Linea[] | null; plain?: string | null; offset?: number; source?: string | null }
 
 /** A song sung (or left halfway: cancelled). */
 export interface Actuacion extends Forma {
@@ -256,6 +260,9 @@ export class Mesa {
     watch(() => this.state, () => this.guardar(), { deep: true })
     this.mirarLetras()
     if (procesado && o.alimentar !== false) {
+      // each song separated, listened to: its lyrics fitted to its voice
+      watch(() => this.state.cola.map((t) => `${t.id}${t.encaje || ''}${procesado.trabajo(t.cancion.key)?.estado === 'lista' ? '*' : ''}`).join(), () => this.encajarLetras())
+      procesado.backend.letras?.onTrabajo((t) => { if (t.estado === 'lista' || t.estado === 'error') this.encajarLetras(t) })
       // the queue's songs, to the heavy work at each change (and once the pack is installed)
       watch(() => [pendientes(this.state.cola).map((c) => c.key).join('\n'), !!procesado.state.status?.installed], () => this.enviar())
       procesado.refresh().then(() => this.enviar()).catch(() => {})
@@ -323,6 +330,93 @@ export class Mesa {
     const t = this.turno(id)
     if (!t || !this.letra || letraSabida(t)) return
     await Promise.race([this.pedirLetra(id, t.cancion), new Promise((r) => setTimeout(r, ms))])
+  }
+
+  // ---- whether a song has lyrics, before it is chosen (the search says so) ----
+  /** what lyrics each song seen in a search has, by its key (`?`: being asked) */
+  readonly letrasDe = reactive<Record<string, Letra | '?'>>({})
+  private porMirar: CancionMesa[] = []
+  private mirando = 0
+  /** The songs in sight: whether they have lyrics, three at a time, in order (the ones of an earlier search are dropped). */
+  mirarSiTienen(canciones: CancionMesa[]) {
+    if (!this.letra) return
+    this.porMirar = canciones.filter((c) => !this.letrasDe[c.key])
+    while (this.mirando < 3 && this.porMirar.length) this.mirarSiguiente()
+  }
+  /** How the lists say it (null: not known yet). */
+  etiquetaLetra(clave: string): { text: string; clase: string; title: string } | null {
+    const l = this.letrasDe[clave]
+    if (!l) return null
+    if (l === '?') return { text: 'Letra…', clase: '', title: 'Mirando si tiene letra' }
+    if (l !== 'no') return { text: 'Con letra', clase: 'rk-tag-bien', title: 'Hay letra publicada' }
+    return this.procesado?.backend.letras
+      ? { text: 'Sin letra publicada', clase: 'rk-tag-ojo', title: 'Se escribirá escuchando la voz al prepararla: puede llevar alguna palabra mal' }
+      : { text: 'Sin letra', clase: 'rk-tag-mal', title: 'Se puede cantar, pero en pantalla no saldrá la letra' }
+  }
+  private mirarSiguiente() {
+    const c = this.porMirar.shift()
+    if (!c || !this.letra) return
+    this.mirando++
+    this.letrasDe[c.key] = '?'
+    this.letra(c)
+      .then((l) => { this.letrasDe[c.key] = typeof l === 'string' ? l : letraDe(l) }, () => { delete this.letrasDe[c.key] })
+      .finally(() => { this.mirando--; this.mirarSiguiente() })
+  }
+
+  // ---- the lyrics fitted to the voice (encaje.ts) ----
+  /** the songs being listened to because the queue asked for it */
+  private escuchando = new Set<string>()
+  private encajando = new Set<string>()
+  /** Whether this turn's lyrics are still to be fitted (the stage waits for it). */
+  porEncajar(t: Pick<Turno, 'encaje'> | undefined): boolean { return !!t && !t.encaje && !!this.procesado?.backend.letras }
+
+  /** The queue's songs already separated: listened to by the pack (once: it is kept with the song), and their lyrics put
+   *  where they are sung. `fin`: a listening that has just ended. */
+  private encajarLetras(fin?: { clave: string; estado: string }) {
+    const motor = this.procesado?.backend.letras
+    if (!motor) return
+    if (fin) this.escuchando.delete(fin.clave)
+    for (const clave of this.escuchando) {
+      if (this.state.cola.some((t) => t.cancion.key === clave)) continue
+      this.escuchando.delete(clave)
+      motor.cancelar(clave).catch(() => {})
+    }
+    for (const t of this.state.cola) {
+      const clave = t.cancion.key
+      if (t.encaje || this.encajando.has(t.id) || this.escuchando.has(clave) || this.procesado!.trabajo(clave)?.estado !== 'lista') continue
+      this.encajando.add(t.id)
+      const fallo = fin?.clave === clave && fin.estado === 'error'
+      this.encajarUna(t.id, t.cancion, fallo)
+        .catch(() => { const x = this.turno(t.id); if (x) x.encaje = 'no' })
+        .finally(() => this.encajando.delete(t.id))
+    }
+  }
+
+  private async encajarUna(id: string, c: CancionMesa, fallo: boolean) {
+    const motor = this.procesado!.backend.letras!
+    await this.letraLista(id)
+    // written here before and maybe corrected by hand: already on its voice
+    if (!this.turno(id) || this.turno(id)!.encaje) return
+    const oida = await motor.resultado(c.key)
+    if (!oida) {
+      if (fallo || !(await motor.estado()).puede) throw new Error('no se puede escuchar')
+      this.escuchando.add(c.key)
+      try {
+        await motor.generar({ clave: c.key, url: this.urls.get(c.key) || await this.url(c), titulo: [c.artist, c.title].filter(Boolean).join(' - ') })
+      } catch (err) { this.escuchando.delete(c.key); throw err }
+      return // encajarLetras comes back when it ends
+    }
+    const cancion = await this.procesado!.cancion(c.key)
+    const m = cancion ? await fetch(cancion.melodia).then((r) => (r.ok ? r.json() : null)) : null
+    const t = this.turno(id)
+    if (!t) return
+    const letra: Linea[] = t.lineas || (t.texto || '').split('\n').filter((s) => s.trim()).map((text) => ({ t: 0, text }))
+    const e = encajar(letra, !!t.lineas, oida.lineas, m?.f0 || [], m?.hop || 0.01)
+    if (!e?.lineas.length) { t.encaje = 'no'; return }
+    t.lineas = e.lineas
+    t.texto = null
+    t.letra = 'sincronizada'
+    t.encaje = e.origen === 'oida' ? 'oida' : 'hecho'
   }
 
   // ---- how hard each song is (from its melody, once prepared, and its lyrics) ----
@@ -417,9 +511,17 @@ export class Mesa {
     const t = this.turno(id)
     if (!t) return
     if (typeof letra === 'string') { t.letra = letra; return }
+    // they came late, the voice already listened to: fitted again, with these
+    delete t.encaje
     t.letra = letraDe(letra)
     const desfase = letra.offset || 0
-    t.lineas = letra.synced?.length ? letra.synced.map((l) => ({ t: Math.max(0, l.t + desfase), text: l.text })) : null
+    const generada = letra.source === 'Generada' && !!letra.synced?.length
+    t.lineas = letra.synced?.length ? letra.synced.map((l) => ({
+      t: Math.max(0, l.t + desfase), text: l.text,
+      ...(generada && l.e != null ? { e: l.e + desfase } : {}),
+      ...(generada && l.palabras?.length ? { palabras: l.palabras.map((p) => ({ ...p, t: p.t + desfase, e: p.e + desfase })) } : {})
+    })) : null
+    if (generada) t.encaje = 'oida'
     t.texto = !t.lineas && letra.plain ? letra.plain : null
   }
 

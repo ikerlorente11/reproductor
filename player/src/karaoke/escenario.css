@@ -71,13 +71,17 @@
 .rke-linea { margin: 0; line-height: 1.15; font-weight: 900; letter-spacing: -.01em; }
 .rke-linea-actual { --rk-c: #ff3d8b; --rk-p: 0%; font-size: clamp(26px, min(4.4vw, 7.5vh), 86px);
   background: linear-gradient(90deg, var(--rk-c) var(--rk-p), #fff var(--rk-p)); -webkit-background-clip: text; background-clip: text; color: transparent;
-  filter: drop-shadow(0 3px 0 rgba(0,0,0,.35)); }
+ }
+/* singing, nothing moves but what is sung: a full-screen backdrop moving under it costs a TV its frames */
+.rke-fase-cantando .rke-fondo { display: none; }
+.rke-fase-cantando { background: radial-gradient(60% 70% at 5% 0%, rgba(255, 61, 139, .32), transparent 70%), radial-gradient(60% 70% at 100% 100%, rgba(47, 123, 255, .32), transparent 70%), #0d0820; }
+.rke-fase-cantando .rke-pill-on { box-shadow: none; }
 .rke-linea-actual.rke-aprox { background: none; color: #fff; }
 .rke-linea-siguiente { font-size: clamp(18px, min(2.6vw, 4.4vh), 50px); opacity: .5; color: #fff; }
 .rke-entrada { margin: 0; font-size: clamp(22px, 2.4vw, 44px); letter-spacing: .3em; color: #ff7ab0; font-weight: 900; }
 .rke-sinletra { margin: 0; opacity: .6; font-size: 1.3em; }
 .rke-avance { height: 6px; background: rgba(255,255,255,.08); }
-.rke-avance i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #ff3d8b, #2f7bff); }
+.rke-avance i { display: block; height: 100%; width: 100%; transform: scaleX(0); transform-origin: left; will-change: transform; background: linear-gradient(90deg, #ff3d8b, #2f7bff); }
 
 .rke-bloqueado { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(13, 8, 32, .7); z-index: 5; }
 

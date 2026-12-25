@@ -68,6 +68,7 @@
 .rk-tag { padding: 1px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 650; background: var(--rp-surface-3); color: var(--rp-muted); white-space: nowrap; }
 .rk-tag-modo { background: #1a1030; color: #fff; }
 .rk-tag-mal { background: rgba(230, 60, 60, .14); color: #d23c3c; }
+.rk-tag-bien { background: rgba(34, 195, 142, .16); color: #128a63; }
 .rk-tag-ojo { background: rgba(255, 176, 32, .18); color: #b77800; }
 .rk-pill { --rk-c: #888; display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 750;
   color: #fff; background: var(--rk-c); white-space: nowrap; }

@@ -18,7 +18,7 @@ import { Marcador, type Nivel, type Resultado } from './puntuacion.ts'
 import type { CancionKaraoke } from './procesado.ts'
 import { avance } from './procesado.ts'
 import { ENTRADA, retrasoGuardado } from './calibracion.ts'
-import { desfaseLetra, notasConLetra } from './letra.ts'
+import { barrasDeLetra, desfaseLetra, notasConLetra } from './letra.ts'
 
 export type Fase =
   /** not open */
@@ -46,6 +46,8 @@ export interface Vista {
   cuenta: number | null
   /** how the song is being prepared (0–1), while it is not ready */
   preparando: number | null
+  /** its lyrics are being fitted to its voice: what is being done and how far (0–1); it can be sung without waiting */
+  letra: { modelo: boolean; progreso: number } | null
   error: string
   /** the second of the song and its length */
   tiempo: number
@@ -166,7 +168,7 @@ export function lineasDe(t: Pick<Turno, 'lineas' | 'texto'>, duracion: number): 
 
 export class Escenario {
   readonly state: Vista = reactive({
-    fase: 'cerrado' as Fase, turno: null, ronda: 0, rondas: 0, cantan: [], cuenta: null, preparando: null, error: '',
+    fase: 'cerrado' as Fase, turno: null, ronda: 0, rondas: 0, cantan: [], cuenta: null, preparando: null, letra: null, error: '',
     tiempo: 0, duracion: 0, ...prefs(), micro: '', sinMicro: false, microMudo: false, microAjustado: false, bloqueado: false,
     puntua: false, marcador: {}, aviso: null, resultados: {}, record: null, sesionDesde: Date.now(),
     ajusteLetra: 0, calibrado: null, acabada: false
@@ -262,7 +264,9 @@ export class Escenario {
   private contar() {
     if (!this.pantallas || this.fuera || this.state.fase === 'cerrado') return
     this.state.tiempo = this.tiempo()
-    this.pantallas.canal.enviar({ a: 'escenario', vista: JSON.parse(JSON.stringify(this.state)) })
+    // without the lyrics' lines: four times a second, and the table's window has them
+    const { turno } = this.state
+    this.pantallas.canal.enviar({ a: 'escenario', vista: JSON.parse(JSON.stringify({ ...this.state, turno: turno && { ...turno, lineas: null, texto: null } })) })
   }
 
   /** Leaves the stage: a song halfway goes to the history as cancelled. */
@@ -449,13 +453,34 @@ export class Escenario {
       // the queue's first is another now (moved, removed): start over
       if (this.mesa.state.cola.find((t) => this.mesa.completo(t))?.id !== turno.id) return null
       const c = await p.cancion(clave).catch(() => null)
-      if (c) { this.state.preparando = null; return c }
+      if (c) {
+        this.state.preparando = null
+        await this.esperarLetra(turno.id, clave, vivo)
+        return vivo() ? c : null
+      }
       const [w] = await p.backend.estados([clave]).catch(() => [])
       if (w?.estado === 'error') this.state.error = `No se pudo preparar: ${w.error || 'error'}. Pásala al final de la cola o reinténtala en la Mesa.`
       else this.state.error = ''
       this.state.preparando = w ? avance(w) : 0
       await new Promise((r) => setTimeout(r, 1000))
     }
+  }
+
+  /** Until the song's lyrics are fitted to its voice (the table does it, in its window), or ya(): sung as they came. */
+  private esperarLetra(id: string, clave: string, vivo: () => boolean): Promise<void> {
+    const falta = () => vivo() && this.mesa.porEncajar(this.mesa.turno(id))
+    if (!falta()) return Promise.resolve()
+    return new Promise((ok) => {
+      const acabar = () => { clearInterval(mirar); this.siguienteYa = null; this.state.letra = null; ok() }
+      const ver = () => {
+        if (!falta()) return acabar()
+        const w = this.mesa.procesado?.state.letras[clave]
+        this.state.letra = { modelo: w?.estado === 'modelo', progreso: w && (w.estado === 'modelo' || w.estado === 'transcribiendo') ? w.progreso : 0 }
+      }
+      const mirar = setInterval(ver, 300)
+      this.siguienteYa = acabar
+      ver()
+    })
   }
 
   /** Until ya() (no countdown: the results are looked at for as long as anyone wants). */
@@ -494,7 +519,7 @@ export class Escenario {
   }
 
   /** The song's sound and melody, read while the countdown runs. */
-  private async cargar(turno: Turno, c: CancionKaraoke, vivo: () => boolean) {
+  private async cargar(pedido: Turno, c: CancionKaraoke, vivo: () => boolean) {
     const ctx = this.audio()
     const leer = async (url: string) => {
       const r = await fetch(url)
@@ -503,20 +528,24 @@ export class Escenario {
     }
     const [inst, voz, mel] = await Promise.all([
       leer(c.instrumental),
-      turno.voz ? leer(c.voz) : Promise.resolve(null),
+      pedido.voz ? leer(c.voz) : Promise.resolve(null),
       fetch(c.melodia).then((r) => (r.ok ? r.json() as Promise<Melodia> : { hop: 0.01, f0: [] })),
       // its lyrics, if they are not known yet (queued a moment ago, or the search failed): asked and waited for
-      this.mesa.letraLista(turno.id)
+      this.mesa.letraLista(pedido.id)
     ])
+    // as it is now in the queue (its lyrics came, or were fitted, since it was its turn)
+    const turno = this.mesa.turno(pedido.id) || pedido
     if (this.state.turno?.id === turno.id) Object.assign(this.state.turno, { letra: turno.letra })
-    const ns = notas(mel)
+    let ns = notas(mel)
+    const encajada = (turno.encaje === 'hecho' || turno.encaje === 'oida') && !!turno.lineas?.some((l) => l.palabras?.length)
+    if (encajada) ns = barrasDeLetra(ns, turno.lineas!)
     const calidad = new Float32Array(ns.length).fill(NaN)
     const duracion = inst.duration
     const ajuste = lineasDe(turno, duracion)
     const aproximada = ajuste.aproximada
     let lineas = ajuste.lineas
     // the lyrics fitted to the voice: a shift of the whole of them, when the lines clearly start off it
-    const desfase = !aproximada && lineas.length ? desfaseLetra(lineas, mel.f0, mel.hop || 0.01) : 0
+    const desfase = !encajada && !aproximada && lineas.length ? desfaseLetra(lineas, mel.f0, mel.hop || 0.01) : 0
     if (desfase) lineas = lineas.map((l) => ({ t: Math.max(0, l.t + desfase), text: l.text }))
     this.state.ajusteLetra = desfase
     // the delay calibrated (read at each song: it may have been calibrated meanwhile)
@@ -527,7 +556,7 @@ export class Escenario {
     this.sonido = { inst, voz, meta: c.meta }
     // with the song's own lines, the voice where there are no words (a long «uoooo») is not there to be sung
     const opcional = new Uint8Array(ns.length)
-    if (!aproximada && lineas.length) notasConLetra(ns, lineas).forEach((si, i) => { opcional[i] = si ? 0 : 1 })
+    if (!encajada && !aproximada && lineas.length) notasConLetra(ns, lineas).forEach((si, i) => { opcional[i] = si ? 0 : 1 })
     this.partitura = markRaw({ notas: ns, tono: suavizada(mel), hop: mel.hop || 0.01, rango: rango(ns), lineas, aproximada, rondas: rondas(turno, lineas, [MICRO_DEFECTO]), calidad, opcional })
     this.state.duracion = duracion
   }
@@ -649,6 +678,7 @@ export class Escenario {
     }
     this.inicio = ctx.currentTime + 0.15
     this.sonando = true
+    this.mesa.procesado?.backend.cantando?.(true).catch(() => {})
     this.oidoT = 0
     this.state.microMudo = false
     this.depurador = new Depurador(this.micro?.rmsMin)
@@ -661,7 +691,7 @@ export class Escenario {
       if (this.state.puntua && ultima > 0 && this.tiempo() > ultima + MARGEN) this.state.acabada = true
     }, 100)
     return new Promise<boolean>((ok) => {
-      const acabar = (entera: boolean) => { clearInterval(marcar); this.sonando = false; this.finCancion = null; this.terminarCancion = null; ok(entera) }
+      const acabar = (entera: boolean) => { clearInterval(marcar); this.sonando = false; this.mesa.procesado?.backend.cantando?.(false).catch(() => {}); this.finCancion = null; this.terminarCancion = null; ok(entera) }
       this.finCancion = () => acabar(false)
       this.terminarCancion = () => { for (const f of this.fuentes) { f.onended = null; try { f.stop() } catch (_) {} } acabar(vivo()) }
       inst.onended = () => acabar(vivo())

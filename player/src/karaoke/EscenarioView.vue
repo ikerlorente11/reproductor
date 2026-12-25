@@ -51,12 +51,16 @@
             <span v-if="v.turno.diversion" class="rke-etq">Por diversión</span>
             <span v-else class="rke-etq">Nivel {{ NOMBRE_NIVEL[nivelDe(v.turno)].toLowerCase() }}</span>
             <span v-if="dificultad" class="rke-etq"><EstrellasDificultad :dificultad="dificultad" suelta /></span>
-            <span v-if="v.turno.letra === 'no'" class="rke-etq rke-etq-ojo">Sin letra</span>
+            <span v-if="v.turno.letra === 'no' && !v.letra && v.turno.encaje !== 'oida'" class="rke-etq rke-etq-ojo">Sin letra</span>
           </span>
         </span>
       </div>
       <div v-if="v.fase === 'cargando'" class="rke-cuenta"><span class="rp-spin"></span></div>
       <div v-else-if="v.cuenta != null" class="rke-cuenta" :key="v.cuenta">{{ v.cuenta }}</div>
+      <div v-else-if="v.letra" class="rke-preparando">
+        <p>{{ v.letra.modelo ? 'Descargando lo que escucha la letra (1,6 GB, solo la primera vez)' : 'Cuadrando la letra con la voz' }}… {{ Math.round(v.letra.progreso * 100) }} %</p>
+        <span class="rke-progreso"><i :style="{ width: `${Math.round(v.letra.progreso * 100)}%` }"></i></span>
+      </div>
       <div v-else class="rke-preparando">
         <p>{{ v.error || `Preparándose… ${Math.round((v.preparando || 0) * 100)} %` }}</p>
         <span v-if="!v.error" class="rke-progreso"><i :style="{ width: `${Math.round((v.preparando || 0) * 100)}%` }"></i></span>
@@ -67,6 +71,7 @@
       <p v-else-if="v.record && v.puntua" class="rke-reto"><i class="rp-i rp-i-trophy" aria-hidden="true"></i> Récord de la canción: <b>{{ fmtPuntos(v.record.puntos) }}</b> · {{ mesa.nombre(v.record.quien) }}</p>
       <div class="rke-acciones">
         <button v-if="v.cuenta" class="rke-btn rke-btn-grande" @click="escenario.ya()"><i class="rp-i rp-i-play" aria-hidden="true"></i> ¡Ya!</button>
+        <button v-if="v.letra" class="rke-btn" title="La letra puede no ir al compás, o no salir" @click="escenario.ya()">Cantarla ya, sin esperar</button>
         <button v-if="v.ronda === 0" class="rke-btn" @click="escenario.saltar()">Pasarla al final de la cola</button>
       </div>
     </section>
@@ -183,7 +188,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { lineaEn, quienCanta } from './actuacion'
-import { finCanto, lineaMostrada, rellenoLinea } from './letra'
+import { finCanto, lineaMostrada, rellenoLinea, rellenoPalabras } from './letra'
 import { notaEn, plegar, tonoEn } from './melodia'
 import { distancia } from './puntuacion'
 import type { Escenario } from './escenario'
@@ -306,6 +311,9 @@ function colorNota(t: number): string {
 
 const ATRAS = 2.5
 const DELANTE = 5
+const ANCHO_MAX = 1600
+/** what is on the page now, not to write it again when it is the same */
+const pintado = { pct: -1, linea: -2, avance: -1 }
 let raf = 0
 /** the light of the voice: where it is (MIDI), how bright, and when it was drawn last */
 const bola = { m: NaN, a: 0.3, ms: 0 }
@@ -323,16 +331,20 @@ function dibujar() {
   const cur = p.lineas[i]
   const finCur = cur && !p.aproximada ? finCanto(p.lineas, i, p.notas) : 0
   // word by word: as the separated voice sings the line (its silences hold it)
-  const fill = p.aproximada || !cur ? 0 : rellenoLinea(cur.text, cur.t, Math.max(cur.t + 0.5, finCur), p.notas, t)
-  actual.value?.style.setProperty('--rk-p', `${Math.round(fill * 1000) / 10}%`)
+  const fill = p.aproximada || !cur ? 0 : cur.palabras?.length ? rellenoPalabras(cur, t) : rellenoLinea(cur.text, cur.t, Math.max(cur.t + 0.5, finCur), p.notas, t)
+  // only when it moves: each change paints the line's letters again, and on a TV they are big
+  const pct = Math.round(fill * 250) / 2.5
+  if (actual.value && (pct !== pintado.pct || i !== pintado.linea)) { pintado.pct = pct; pintado.linea = i; actual.value.style.setProperty('--rk-p', `${pct}%`) }
   const prox = p.lineas[i + 1]
   const hueco = prox ? prox.t - t : 0
   const sinCantar = i < 0 || (cur && !cur.text.trim()) || (cur && (p.aproximada ? t - cur.t > 6 : t > finCur + 0.3))
   entrada.value = prox && sinCantar && hueco > 0 && hueco <= 4 ? '●'.repeat(Math.ceil(hueco)) : i < 0 && prox ? '♪ Intro' : ''
-  if (barra.value && v.duracion) barra.value.style.width = `${Math.min(100, (t / v.duracion) * 100)}%`
+  const av = v.duracion ? Math.round(Math.min(1, t / v.duracion) * 1000) / 1000 : 0
+  if (barra.value && av !== pintado.avance) { pintado.avance = av; barra.value.style.transform = `scaleX(${av})` }
 
-  // the canvas, at the screen's pixels
-  const dpr = window.devicePixelRatio || 1
+  // the canvas, at the screen's pixels up to ANCHO_MAX across: on a 4K TV (often drawn by a laptop's own graphics) the
+  // rest is scaling, that costs nothing and is not seen from the sofa
+  const dpr = Math.min(window.devicePixelRatio || 1, ANCHO_MAX / Math.max(1, c.clientWidth))
   const W = Math.round(c.clientWidth * dpr)
   const H = Math.round(c.clientHeight * dpr)
   if (c.width !== W || c.height !== H) { c.width = W; c.height = H }
@@ -353,7 +365,7 @@ function dibujar() {
   for (let n = min; n <= max; n++) if (n % 12 === 0 || n % 12 === 7) { g.beginPath(); g.moveTo(0, Y(n)); g.lineTo(W, Y(n)); g.stroke() }
 
   const h = Math.max(6 * dpr, alto * 0.62)
-  dibujarVoz(g, p, t, X, Y, enRango, h, dpr)
+  dibujarVoz(g, p, t, X, Y, enRango, h)
 
   // the notes: the bar's outline, filled where it is sung in tune as it goes (gold all of it once it was perfect); those
   // the voice sings with no words (a long «uoooo») faint, to sing them or not
@@ -361,23 +373,25 @@ function dibujar() {
   const hop = p.hop
   for (let k = 0; k < p.notas.length; k++) {
     const nota = p.notas[k]
-    if (nota.b < t - ATRAS) continue
+    // the voice with no words there (a choir, a hum in a break): nothing to sing, nothing to see
+    if (nota.b < t - ATRAS || p.opcional[k]) continue
     if (nota.a > t + DELANTE) break
     const n = enRango(nota.n)
     const xa = X(nota.a)
     const w = Math.max(h, X(nota.b) - xa)
     const y = Y(n) - h / 2
     const color = colorNota(nota.a)
-    if (p.opcional[k]) {
-      g.globalAlpha = 0.16
-      g.fillStyle = color
-      redondo(g, xa, y, w, h, h / 2)
-      g.fill()
-      continue
-    }
     const q = p.calidad[k]
     const dorada = !isNaN(q) && q >= 0.88
     const ahora = nota.a <= t && nota.b >= t
+    // a glow: a wider bar, faint, under it (a real blur, for each bar and frame, is what made a TV stutter)
+    if (dorada || ahora) {
+      const m = h * 0.28
+      g.globalAlpha = 0.2
+      g.fillStyle = dorada ? '#ffd23f' : color
+      redondo(g, xa - m, y - m, w + 2 * m, h + 2 * m, h / 2 + m)
+      g.fill()
+    }
     // the bar, empty: its inside faint, its edge in its colour
     redondo(g, xa, y, w, h, h / 2)
     g.globalAlpha = nota.b < t && !isNaN(q) && q < 0.25 ? 0.14 : 0.26
@@ -389,10 +403,7 @@ function dibujar() {
     g.stroke()
     if (dorada) {
       g.globalAlpha = 1
-      g.shadowColor = '#ffd23f'
-      g.shadowBlur = 16 * dpr
       g.fill()
-      g.shadowBlur = 0
       continue
     }
     // filled where the voice was on the note (an octave up or down is the same note), up to now
@@ -404,8 +415,6 @@ function dibujar() {
     g.clip()
     g.globalAlpha = 1
     g.fillStyle = color
-    g.shadowColor = color
-    g.shadowBlur = ahora ? 22 * dpr : 8 * dpr
     let desde = -1
     for (let f = ka; f <= kb; f++) {
       const bien = f < kb && afinadoEn(cantado, f, nota.n)
@@ -415,7 +424,6 @@ function dibujar() {
     g.restore()
   }
   g.globalAlpha = 1
-  g.shadowBlur = 0
 
   // the singer's voice now: a light always on the line of now. It glides to the note sung (brought to its octave) and,
   // while nobody sings (or between two syllables), stays where it was and dims slowly, so it never blinks
@@ -433,14 +441,13 @@ function dibujar() {
   if (isNaN(bola.m)) bola.m = isNaN(destino) ? (min + max) / 2 : destino
   else if (!isNaN(destino)) bola.m += (destino - bola.m) * (1 - Math.exp(-dt * 16))
   bola.a += ((isNaN(destino) ? 0.3 : 1) - bola.a) * (1 - Math.exp(-dt * (isNaN(destino) ? 2.5 : 12)))
-  g.globalAlpha = bola.a
-  g.fillStyle = '#ffffff'
-  g.shadowColor = colorLinea(i)
-  g.shadowBlur = 18 * dpr * bola.a
-  g.beginPath()
-  g.arc(x0, Y(Math.max(min, Math.min(max, bola.m))), Math.max(5 * dpr, h * 0.42), 0, Math.PI * 2)
-  g.fill()
-  g.shadowBlur = 0
+  const yb = Y(Math.max(min, Math.min(max, bola.m)))
+  const rb = Math.max(5 * dpr, h * 0.42)
+  const disco = (r: number, alfa: number, color: string) => { g.globalAlpha = alfa; g.fillStyle = color; g.beginPath(); g.arc(x0, yb, r, 0, Math.PI * 2); g.fill() }
+  const halo = colorLinea(i)
+  disco(rb * 2.6, 0.12 * bola.a, halo)
+  disco(rb * 1.8, 0.25 * bola.a, halo)
+  disco(rb, bola.a, '#ffffff')
   g.globalAlpha = 1
 
   // now
@@ -453,7 +460,7 @@ function dibujar() {
  * is a run of the voice on the same semitone (it does not jump for a wobble under ¾ of one).
  */
 function dibujarVoz(g: CanvasRenderingContext2D, p: NonNullable<typeof escenario.partitura>, t: number, X: (s: number) => number,
-  Y: (n: number) => number, enRango: (n: number) => number, h: number, dpr: number) {
+  Y: (n: number) => number, enRango: (n: number) => number, h: number) {
   const voz = escenario.voz
   if (!voz.length) return
   let seg: { a: number; b: number; fila: number; color: string } | null = null
@@ -468,8 +475,7 @@ function dibujarVoz(g: CanvasRenderingContext2D, p: NonNullable<typeof escenario
     seg = null
   }
   g.save()
-  g.globalAlpha = 0.42
-  g.filter = `blur(${Math.round(1.5 * dpr)}px)`
+  g.globalAlpha = 0.34
   for (const pt of voz) {
     if (pt.t < t - ATRAS || pt.t > t) continue
     if (isNaN(pt.m)) { pintar(); continue }
@@ -517,7 +523,7 @@ function redondo(g: CanvasRenderingContext2D, x: number, y: number, w: number, h
 
 watch(() => v.fase, (f) => {
   cancelAnimationFrame(raf)
-  if (f === 'cantando') { linea.value = -1; bola.m = NaN; bola.a = 0.3; bola.ms = 0; nextTick(() => { raf = requestAnimationFrame(dibujar) }); moverse() }
+  if (f === 'cantando') { linea.value = -1; pintado.pct = -1; pintado.linea = -2; pintado.avance = -1; bola.m = NaN; bola.a = 0.3; bola.ms = 0; nextTick(() => { raf = requestAnimationFrame(dibujar) }); moverse() }
   else quieto.value = false
 }, { immediate: true })
 

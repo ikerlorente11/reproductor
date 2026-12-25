@@ -22,6 +22,7 @@
           {{ escenario.state.cantan.map((id) => mesa.nombre(id)).join(' y ') }} · «{{ escenario.state.turno.cancion.title }}»
           <template v-if="escenario.state.fase === 'cantando' && escenario.state.duracion"> · {{ fmtTime(escenario.state.tiempo) }} de {{ fmtTime(escenario.state.duracion) }}</template>
           <template v-else-if="escenario.state.cuenta"> · empieza en {{ escenario.state.cuenta }} s</template>
+          <template v-else-if="escenario.state.letra"> · {{ escenario.state.letra.modelo ? 'descargando lo que escucha la letra' : 'cuadrando la letra' }} ({{ Math.round(escenario.state.letra.progreso * 100) }} %)</template>
           <template v-else-if="escenario.state.preparando != null"> · preparándose ({{ Math.round(escenario.state.preparando * 100) }} %)</template>
         </strong>
         <strong v-else>La cola está vacía</strong>
@@ -35,6 +36,7 @@
       </span>
       <span class="rk-mando-acciones">
         <button v-if="escenario.state.cuenta" class="rp-btn rp-primary" @click="escenario.ya()">¡Ya!</button>
+        <button v-if="escenario.state.letra" class="rp-btn" title="La letra puede no ir al compás, o no salir" @click="escenario.ya()">Cantarla sin esperar</button>
         <button v-if="escenario.state.fase === 'fin'" class="rp-btn rp-primary" @click="escenario.ya()">Siguiente</button>
         <button v-if="escenario.state.fase === 'cantando'" :class="['rp-btn', { 'rp-primary': escenario.state.acabada }]"
                 :title="escenario.state.acabada ? 'Terminar y ver la nota' : 'Terminar aquí: lo que queda cuenta como no cantado'" @click="escenario.terminar()">
