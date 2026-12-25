@@ -76,14 +76,20 @@ const files: Files = {
     if (path.startsWith('pocket:')) return void await host('/host/dl/remove', { method: 'POST', body: JSON.stringify({ paths: [path] }) })
     try { await cloud.remove(path) } catch (err) { throw failed(err) }
   },
-  async play(song) {
+  async play(song, now) {
     if (song.device) return { url: device.backend.fileUrl(song.device) }
     if (song.path.startsWith('pocket:')) return { url: hostUrl(`/p/${song.path.slice('pocket:'.length)}`) }
     // a song one does not have (no file of it here nor in the cloud): the app's host finds it on YouTube Music and
     // relays its audio (Yt.kt)
     if (song.stream && !song.path) {
       const q = new URLSearchParams({ artist: song.stream.artist, title: song.stream.title, d: String(Math.round(song.stream.duration || 0)),
-                                      ...(song.stream.isrc ? { isrc: song.stream.isrc } : {}) })
+                                      ...(song.stream.isrc ? { isrc: song.stream.isrc } : {}),
+                                      ...(song.stream.videos?.length ? { v: song.stream.videos.join(',') } : {}) })
+      // about to sound: the host makes sure YouTube gives it to its end, or it is said now
+      if (now && hostFeatures.value.includes('yt-check')) {
+        const said = await host<{ ok: boolean; gone?: boolean; reason?: string }>(`/host/yt/check?${q}`)
+        if (!said.ok) throw Object.assign(new Error(said.reason || 'YouTube Music no la da'), { missing: !!said.gone, reason: said.reason })
+      }
       return { url: hostUrl(`/host/yt/q?${q}`) }
     }
     return { url: cloud.url(song.path) }
@@ -91,7 +97,8 @@ const files: Files = {
   // only if the installed app knows how (one older than this page does not)
   get stream() { return canStream.value },
   prepare(songs) {
-    const wanted = songs.filter((s) => s.stream).map((s) => ({ artist: s.stream!.artist, title: s.stream!.title, d: s.stream!.duration || 0, isrc: s.stream!.isrc || '' }))
+    const wanted = songs.filter((s) => s.stream).map((s) => ({ artist: s.stream!.artist, title: s.stream!.title, d: s.stream!.duration || 0, isrc: s.stream!.isrc || '',
+                                                                    v: s.stream!.videos?.join(',') || '' }))
     if (wanted.length && canStream.value) host('/host/yt/prepare', { method: 'POST', body: JSON.stringify({ songs: wanted }) }).catch(() => {})
   }
 }

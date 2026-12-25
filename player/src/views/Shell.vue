@@ -262,6 +262,7 @@ import ReleaseView from './ReleaseView.vue'
 import FolderView from './FolderView.vue'
 import PlaylistView from './PlaylistView.vue'
 import DeezerPlaylistView from './DeezerPlaylistView.vue'
+import { YtMusic, setYtMusic, ytMusic } from '../lib/ytmusic'
 import DownloadsView from './DownloadsView.vue'
 import PlayerBar from './PlayerBar.vue'
 import SoundliftView from './SoundliftView.vue'
@@ -769,7 +770,23 @@ const pinned = computed(() => [
 ])
 
 // ---- player: cloud path → playable URL ----
-setResolver((song) => files.play(song))
+// a song to listen to: found on YouTube Music first, by its very video (ytmusic.ts); not there, it is said before it sounds
+setYtMusic(files.stream && props.openFetch ? new YtMusic(props.openFetch) : null)
+setResolver(async (song, now) => {
+  const yt = ytMusic()
+  if (!yt || !song.stream || song.path || song.device) return files.play(song, now)
+  // not reached: the app's host looks for it itself
+  const videos = yt.known(song.stream) ?? (now ? await yt.find(song.stream).catch(() => null) : null)
+  const missing = () => Object.assign(new Error('no está en YouTube Music'), { missing: true })
+  if (now && videos && !videos.length) throw missing()
+  try {
+    return await files.play({ ...song, stream: { ...song.stream, videos: videos || undefined } }, now)
+  } catch (err: any) {
+    // it is there but YouTube does not give it (taken down, not in this country): as if it were not
+    if (err?.missing) yt.lost(song.stream)
+    throw err
+  }
+})
 // a song to listen to that one has (on this device, in the cloud, downloaded since): it plays from there
 setLocalizer(localizer(server ? api : null, device))
 // the radio, when the queue ends: songs like the last ones, of the library (and of the artists Deezer relates, if the

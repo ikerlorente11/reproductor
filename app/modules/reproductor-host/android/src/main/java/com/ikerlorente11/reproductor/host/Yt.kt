@@ -5,6 +5,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
@@ -26,15 +27,18 @@ import java.util.concurrent.Executors
  */
 class Yt(private val client: OkHttpClient) {
     private class Session(val visitor: String, val cookies: String, val made: Long)
-    private class Audio(val url: String, val until: Long)
+    private class Audio(val url: String, val until: Long, val size: Long, val mime: String, /** the visit it was asked with */ val by: Session) {
+        /** when YouTube last gave its last bytes from this address (0: not asked yet) */
+        @Volatile var checked = 0L
+    }
     /** a song's first piece, fetched beforehand (ExoPlayer starts with it and asks for the rest right after) */
-    private class First(val bytes: ByteArray, val total: Long, val mime: String)
+    private class First(val bytes: ByteArray, val total: Long)
     /** what the page gets: the piece of the audio, and how to answer it */
     class Piece(val status: Int, val mime: String, val stream: InputStream, val length: Long, val contentRange: String?)
 
     @Volatile private var session: Session? = null
-    /** «artist\ntitle» → its video ("" : not found) */
-    private val found = ConcurrentHashMap<String, String>()
+    /** «artist\ntitle\nisrc» → its videos, the best first (none: not found) */
+    private val found = ConcurrentHashMap<String, List<String>>()
     private val audio = ConcurrentHashMap<String, Audio>()
     /** each prepared song's first piece, the oldest first (only the last FIRST_KEPT are kept) */
     private val first = object : LinkedHashMap<String, First>() {
@@ -43,10 +47,15 @@ class Yt(private val client: OkHttpClient) {
     private val preparing: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private val pool = Executors.newFixedThreadPool(PREPARING_AT_ONCE)
 
-    /** The visitor's data and cookies of a first visit (once an hour, or when YouTube asks again). */
+    /** The visitor's data and cookies of a first visit (once an hour, or when YouTube asks again). `refused`: the one that
+     *  no longer serves; another one only if it is still the one kept (a good one another song found meanwhile stays).
+     *
+     *  Not every visit is good: with about four in ten, YouTube gives the start of every song (its first MB or so) and
+     *  refuses the rest (403), always. Kept for its hour, such a visit stopped every song at 15 s. So an address is good
+     *  only once its end arrived (`whole`), and if it is refused another visit is made, until one is good. */
     @Synchronized
-    private fun session(fresh: Boolean): Session {
-        session?.takeIf { !fresh && System.currentTimeMillis() - it.made < SESSION_MS }?.let { return it }
+    private fun session(refused: Session?): Session {
+        session?.takeIf { it !== refused && System.currentTimeMillis() - it.made < SESSION_MS }?.let { return it }
         val t = System.currentTimeMillis()
         client.newCall(Request.Builder().url(FIRST_VISIT).header("User-Agent", VISION_UA).header("Accept-Language", "es-ES,es;q=0.9").build()).execute().use { res ->
             val cookies = res.headers("Set-Cookie").joinToString("; ") { it.substringBefore(';') }
@@ -61,14 +70,17 @@ class Yt(private val client: OkHttpClient) {
     private fun post(url: String, body: JSONObject, headers: Map<String, String> = emptyMap()): JSONObject {
         val request = Request.Builder().url(url).post(body.toString().toRequestBody(JSON))
         headers.forEach { (k, v) -> request.header(k, v) }
-        client.newCall(request.build()).execute().use { res -> return JSONObject(res.body?.string() ?: "{}") }
+        client.newCall(request.build()).execute().use { res ->
+            if (res.code == 403 || res.code == 429) throw IllegalStateException("YouTube está limitando las peticiones desde tu red")
+            if (!res.isSuccessful) throw IllegalStateException("YouTube respondió ${res.code}")
+            return JSONObject(res.body?.string() ?: "{}")
+        }
     }
 
     private fun text(o: JSONObject?): String {
         val runs = o?.optJSONArray("runs") ?: return ""
         return (0 until runs.length()).joinToString("") { runs.optJSONObject(it)?.optString("text") ?: "" }
     }
-    private fun plain(s: String) = s.lowercase().filter { it.isLetterOrDigit() }
     private fun seconds(s: String) = s.split(':').fold(0L) { acc, p -> acc * 60 + (p.trim().toLongOrNull() ?: 0) }
 
     private class Hit(val id: String, val title: String, val meta: String, val length: Long)
@@ -78,6 +90,8 @@ class Yt(private val client: OkHttpClient) {
         val data = post("https://music.youtube.com/youtubei/v1/search?prettyPrint=false", JSONObject()
             .put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", "1.20251119.01.00").put("hl", "es").put("gl", "ES")))
             .put("query", query).put("params", SONGS_ONLY))
+        // not a search's answer: not «nothing found»
+        if (!data.has("contents")) throw IllegalStateException("YouTube Music no respondió a la búsqueda")
         val hits = mutableListOf<Hit>()
         val shelves = data.optJSONObject("contents")?.optJSONObject("tabbedSearchResultsRenderer")?.optJSONArray("tabs")?.optJSONObject(0)
             ?.optJSONObject("tabRenderer")?.optJSONObject("content")?.optJSONObject("sectionListRenderer")?.optJSONArray("contents") ?: JSONArray()
@@ -95,53 +109,31 @@ class Yt(private val client: OkHttpClient) {
         return hits
     }
 
-    /** The song's video: by its ISRC (the recording's own code: that very version) if a result as long comes with its
-     *  artist or its title; else, among the first songs for «artist title», the one most alike (its artist, its title,
-     *  its length), if it looks like it in two of the three. Searching an ISRC is a text search: it brings any song (an
-     *  audiobook, someone else's song as long), and the first one as long played instead of the asked one. */
-    fun search(artist: String, title: String, duration: Long, isrc: String = ""): String {
+    /** The song's videos, the best first: those the page already found (`given`), else looked for here (the page may sleep
+     *  while a list plays on): only what is that very song (Same.kt), rather than another one of the same artist. */
+    fun search(artist: String, title: String, duration: Long, isrc: String = "", given: List<String> = emptyList()): List<String> {
+        if (given.isNotEmpty()) return given
         val key = "$artist\n$title\n$isrc"
         found[key]?.let { return it.ifEmpty { throw NotFound() } }
         val t = System.currentTimeMillis()
-        val close = { length: Long, by: Long -> duration == 0L || length == 0L || kotlin.math.abs(length - duration) <= by }
-        val wantedArtist = plain(artist)
-        val wantedTitle = plain(title)
-        val sameArtist = { h: Hit -> plain(h.meta).contains(wantedArtist) }
-        val sameTitle = { h: Hit -> plain(h.title).let { it.isNotEmpty() && (it.contains(wantedTitle) || wantedTitle.contains(it)) } }
-        var best: String? = null
-        var how = ""
-        if (isrc.isNotEmpty()) {
-            best = try { songsFor(isrc).take(3).firstOrNull { close(it.length, 5) && (sameArtist(it) || sameTitle(it)) }?.id } catch (_: Exception) { null }
-            how = "ISRC"
-        }
-        if (best == null) {
-            val hits = songsFor("$artist $title")
-            fun score(h: Hit): Int {
-                var n = 0
-                if (sameArtist(h)) n += 2
-                if (sameTitle(h)) n += 2
-                if (duration > 0 && h.length > 0) n += when (kotlin.math.abs(h.length - duration)) { in 0..3 -> 2; in 4..8 -> 1; else -> 0 }
-                return n
-            }
-            // the most alike of the first five (the first of them on a tie), if it is alike in two things of the three:
-            // else nothing, rather than another song
-            best = hits.take(5).withIndex().maxWithOrNull(compareBy({ score(it.value) }, { -it.index }))?.value
-                ?.takeIf { score(it) >= MIN_ALIKE }?.id
-            how = "artista y título"
-        }
-        Log.i(TAG, "yt: buscar «$artist – $title» ($how) ${System.currentTimeMillis() - t} ms → ${best ?: "nada"}")
-        found[key] = best ?: ""
-        return best ?: throw NotFound()
+        fun best(hits: List<Hit>, byCode: Boolean = false) = hits.map { it to Same.score(artist, title, duration, it.title, it.meta.substringBefore(" • "), it.length, byCode) }
+            .filter { it.second > 0 }.sortedByDescending { it.second }.take(3).map { it.first.id }
+        var videos = best(songsFor("$artist $title"))
+        if (videos.isEmpty() && isrc.isNotEmpty()) videos = best(songsFor(isrc), true)
+        Log.i(TAG, "yt: buscar «$artist – $title» ${System.currentTimeMillis() - t} ms → ${videos.joinToString().ifEmpty { "nada" }}")
+        found[key] = videos
+        return videos.ifEmpty { throw NotFound() }
     }
 
     /** The video's audio (opus, the best; `m4a`: AAC in MP4, to keep it as a file): its address, kept until a little
-     *  before it expires. `fresh`: another one, asked for with a new visit (the one kept stopped serving). */
-    fun audioOf(video: String, m4a: Boolean = false, fresh: Boolean = false): String {
+     *  before it expires. `refused`: the one YouTube refused: another one, asked for with another visit. */
+    private fun audioOf(video: String, m4a: Boolean = false, refused: Audio? = null): Audio {
         val key = if (m4a) "$video/m4a" else video
-        if (fresh) audio.remove(key)
-        audio[key]?.takeIf { System.currentTimeMillis() < it.until }?.let { return it.url }
+        if (refused != null) audio.remove(key, refused)
+        audio[key]?.takeIf { System.currentTimeMillis() < it.until }?.let { return it }
+        var bad = refused?.by
         for (retry in listOf(false, true)) {
-            val s = session(retry || fresh)
+            val s = session(bad)
             val t = System.currentTimeMillis()
             val data = post("https://www.youtube.com/youtubei/v1/player?prettyPrint=false", JSONObject()
                 .put("context", JSONObject().put("client", JSONObject().put("clientName", "VISIONOS").put("clientVersion", "1.02").put("deviceMake", "Apple")
@@ -155,8 +147,11 @@ class Yt(private val client: OkHttpClient) {
             if (status != "OK") {
                 Log.i(TAG, "yt: audio $video ${System.currentTimeMillis() - t} ms: $status ${playability?.optString("reason")}")
                 // asked to sign in (a visit too old, or seen as a bot): once more with a new visit
-                if (status == "LOGIN_REQUIRED" && !retry) continue
-                throw IllegalStateException("YouTube no la da: ${playability?.optString("reason")?.ifEmpty { status } ?: status}")
+                if (status == "LOGIN_REQUIRED" && !retry) { bad = s; continue }
+                val why = "YouTube no la da: ${playability?.optString("reason")?.ifEmpty { status } ?: status}"
+                // this video, not the visit nor the connection: taken down, not in this country…
+                if (status == "ERROR" || status == "UNPLAYABLE") throw Gone(why)
+                throw IllegalStateException(why)
             }
             val sd = data.optJSONObject("streamingData") ?: throw IllegalStateException("YouTube no dio su audio")
             val formats = sd.optJSONArray("adaptiveFormats") ?: JSONArray()
@@ -166,60 +161,123 @@ class Yt(private val client: OkHttpClient) {
             val f = audios.firstOrNull() ?: throw IllegalStateException("YouTube no dio su audio")
             val expires = sd.optString("expiresInSeconds").toLongOrNull() ?: 3600
             Log.i(TAG, "yt: audio $video ${System.currentTimeMillis() - t} ms (itag ${f.optInt("itag")}, ${f.optLong("bitrate") / 1000} kbps)")
-            audio[key] = Audio(f.getString("url"), System.currentTimeMillis() + (expires - 600) * 1000)
-            return f.getString("url")
+            return Audio(f.getString("url"), System.currentTimeMillis() + (expires - 600) * 1000, f.optString("contentLength").toLongOrNull() ?: 0,
+                         f.optString("mimeType").substringBefore(';').ifEmpty { "audio/webm" }, s).also { audio[key] = it }
         }
         throw IllegalStateException("YouTube no la da")
     }
 
-    /** The piece of the song's audio asked for (`range`: the player's Range header). Its start, if prepared, at once. */
-    fun piece(artist: String, title: String, duration: Long, isrc: String, range: String?): Piece {
-        val t = System.currentTimeMillis()
-        val video = search(artist, title, duration, isrc)
-        val asked = range?.trim() ?: "bytes=0-"
-        val prepared = synchronized(first) { first[video] }
-        if (prepared != null && asked.startsWith("bytes=0-")) {
-            Log.i(TAG, "yt: principio de $video ya preparado ($asked)")
-            return Piece(206, prepared.mime, ByteArrayInputStream(prepared.bytes), prepared.bytes.size.toLong(), "bytes 0-${prepared.bytes.size - 1}/${prepared.total}")
+    private fun fetch(url: String, from: Long, to: Long): Response =
+        client.newCall(Request.Builder().url(url).header("User-Agent", VISION_UA).header("Range", "bytes=$from-$to").build()).execute()
+
+    /** The video's address, sure to give the song to its end: its last bytes are asked for; refused, with another visit
+     *  (see `session`), as many as it takes to find a good one. */
+    private fun whole(video: String): Audio {
+        var refused: Audio? = null
+        var why = ""
+        for (n in 1..VISITS) {
+            val a = audioOf(video, refused = refused)
+            if (a.size <= 0) throw IllegalStateException("YouTube no dice cuánto ocupa")
+            if (System.currentTimeMillis() - a.checked < CHECKED_MS) return a
+            fetch(a.url, a.size - 1, a.size - 1).use { res ->
+                if (res.code == 206) { a.checked = System.currentTimeMillis(); return a }
+                why = "el audio de YouTube respondió ${res.code}"
+            }
+            Log.i(TAG, "yt: el final de $video no llega ($why): otra visita ($n)")
+            refused = a
         }
-        val get = { url: String -> client.newCall(Request.Builder().url(url).header("User-Agent", VISION_UA).header("Range", limit(asked)).build()).execute() }
-        var res = get(audioOf(video))
-        Log.i(TAG, "yt: trozo $asked de $video: respuesta ${res.code} en ${System.currentTimeMillis() - t} ms")
-        if (!res.isSuccessful && res.code != 416) {
-            // the address no longer serves (expired early, another network, a visit YouTube no longer takes): once more
-            // with a new visit and a new address, here, before the player sees an error (a song whose start was
-            // prepared played that start and stopped at its second piece)
-            res.close()
-            res = get(audioOf(video, fresh = true))
-            Log.i(TAG, "yt: trozo $asked de $video con otra dirección: respuesta ${res.code} en ${System.currentTimeMillis() - t} ms")
+        refused?.let { audio.remove(video, it) }
+        throw IllegalStateException(why)
+    }
+
+    /** The first of a song's videos that YouTube gives whole, and its address. Fails with why the best one did not. */
+    fun ready(videos: List<String>): String {
+        var first: Exception? = null
+        for (v in videos) {
+            try { whole(v); return v } catch (e: Exception) {
+                // the connection, not the video: the others would fail too
+                if (e is java.io.IOException) throw e
+                if (first == null || first is Gone) first = e
+            }
         }
-        if (!res.isSuccessful) {
-            // forgotten, so the next piece asks for another
-            audio.remove(video)
-            val code = res.code
-            res.close()
-            throw IllegalStateException("el audio de YouTube respondió $code")
+        throw first ?: NotFound()
+    }
+
+    /** The song's audio from where it is asked for (`range`: the player's Range header) to its end, in one go: its pieces
+     *  are fetched one after another as they are read (Whole). */
+    fun piece(artist: String, title: String, duration: Long, isrc: String, given: List<String>, range: String?): Piece {
+        val video = ready(search(artist, title, duration, isrc, given))
+        val total = whole(video).size
+        val r = ByteRange.parse(range ?: "bytes=0-", total)
+        if (r != null && r.isEmpty()) return Piece(416, "text/plain", ByteArrayInputStream(ByteArray(0)), 0, "bytes */$total")
+        val from = r?.first ?: 0
+        val to = r?.last ?: (total - 1)
+        return Piece(206, audioOf(video).mime, Whole(video, total, from, to), to - from + 1, "bytes $from-$to/$total")
+    }
+
+    /** A song's bytes `at`…`last`: its prepared start, then piece after piece. One that stops halfway (the network, an
+     *  address that no longer serves) goes on from the same byte, with another address: the player does not notice. */
+    private inner class Whole(private val video: String, private val total: Long, private var at: Long, private val last: Long) : InputStream() {
+        private var res: Response? = null
+        private var body: InputStream? = null
+        /** the first byte after the piece open now */
+        private var end = 0L
+        private var failed = 0
+        /** the address that refused its last piece */
+        private var refused: Audio? = null
+
+        override fun read(): Int { val b = ByteArray(1); return if (read(b, 0, 1) < 0) -1 else b[0].toInt() and 0xff }
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            if (len == 0) return 0
+            while (at <= last) {
+                try {
+                    val n = (body ?: open()).read(b, off, minOf(len.toLong(), last - at + 1).toInt())
+                    if (n > 0) { at += n; failed = 0; return n }
+                    val short = at < end
+                    close()
+                    if (short) throw java.io.IOException("se cortó")
+                } catch (e: Exception) {
+                    close()
+                    if (++failed > TRIES) { Log.w(TAG, "yt: $video se queda en $at de $total", e); throw java.io.IOException("YouTube dejó de dar la canción: ${e.message}", e) }
+                    Log.i(TAG, "yt: $video, otra vez desde $at (${e.message})")
+                    try { Thread.sleep(failed * 500L) } catch (_: InterruptedException) { throw java.io.InterruptedIOException() }
+                }
+            }
+            return -1
         }
-        val body = res.body!!
-        return Piece(res.code, res.header("Content-Type") ?: "audio/webm", body.byteStream(), body.contentLength(), res.header("Content-Range"))
+        private fun open(): InputStream {
+            val start = synchronized(first) { first[video] }
+            if (start != null && start.total == total && at < start.bytes.size) {
+                end = start.bytes.size.toLong()
+                return ByteArrayInputStream(start.bytes, at.toInt(), (end - at).toInt()).also { body = it }
+            }
+            val a = audioOf(video, refused = refused)
+            if (a.size != total) throw IllegalStateException("otra versión del audio")
+            end = minOf(last, at + PIECE - 1) + 1
+            val got = fetch(a.url, at, end - 1)
+            if (got.code != 206) { got.close(); refused = a; throw IllegalStateException("el audio de YouTube respondió ${got.code}") }
+            res = got
+            return got.body!!.byteStream().also { body = it }
+        }
+        override fun close() { try { body?.close() } catch (_: Exception) {}; res?.close(); body = null; res = null }
     }
 
     /** The video's whole audio (AAC in MP4) into `to`, piece after piece (Dl: downloading to the phone). */
     fun download(video: String, to: File) {
         var start = 0L
         var total = -1L
-        var again = true
-        var fresh = false
+        var tries = VISITS
+        var refused: Audio? = null
         to.outputStream().use { out ->
             while (total < 0 || start < total) {
-                val url = audioOf(video, true, fresh)
-                fresh = false
+                val from = audioOf(video, true, refused)
+                val url = from.url
                 val res = client.newCall(Request.Builder().url(url).header("User-Agent", VISION_UA).header("Range", "bytes=$start-${start + PIECE - 1}").build()).execute()
                 res.use {
                     if (!res.isSuccessful) {
-                        // the address stopped serving: once more with a new one (and a new visit)
-                        audio.remove("$video/m4a")
-                        if (again) { again = false; fresh = true; return@use }
+                        // its visit is not a good one: another
+                        refused = from
+                        if (--tries > 0) return@use
                         throw IllegalStateException("el audio respondió ${res.code}")
                     }
                     total = res.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: (start + (res.body?.contentLength() ?: 0))
@@ -229,14 +287,6 @@ class Yt(private val client: OkHttpClient) {
                 }
             }
         }
-    }
-
-    /** What the player asked, cut to PIECE bytes (YouTube serves a song by pieces). */
-    private fun limit(asked: String): String {
-        val spec = asked.removePrefix("bytes=").substringBefore(',')
-        val start = spec.substringBefore('-').toLongOrNull() ?: return "bytes=0-${PIECE - 1}"
-        val end = spec.substringAfter('-', "").toLongOrNull()
-        return "bytes=$start-${minOf(end ?: Long.MAX_VALUE, start + PIECE - 1)}"
     }
 
     /** Prepares the songs the page shows (`[{artist, title, d}]`, the first ones first), a few at once. */
@@ -249,14 +299,16 @@ class Yt(private val client: OkHttpClient) {
             if (!preparing.add(key)) continue
             pool.execute {
                 try {
-                    val video = search(artist, title, o.optDouble("d", 0.0).toLong(), o.optString("isrc"))
+                    val given = o.optString("v").split(',').filter { it.isNotEmpty() }
+                    val video = ready(search(artist, title, o.optDouble("d", 0.0).toLong(), o.optString("isrc"), given))
                     if (synchronized(first) { first.containsKey(video) }) return@execute
-                    val url = audioOf(video)
+                    val a = whole(video)
                     val t = System.currentTimeMillis()
-                    client.newCall(Request.Builder().url(url).header("User-Agent", VISION_UA).header("Range", "bytes=0-${FIRST_PIECE - 1}").build()).execute().use { res ->
-                        val total = res.header("Content-Range")?.substringAfterLast('/')?.toLongOrNull() ?: 0
-                        val bytes = res.body?.bytes() ?: return@execute
-                        synchronized(first) { first[video] = First(bytes, total, res.header("Content-Type") ?: "audio/webm") }
+                    fetch(a.url, 0, minOf(FIRST_PIECE, a.size) - 1).use { res ->
+                        // an error's text is not the song's start
+                        if (res.code != 206) throw IllegalStateException("el audio respondió ${res.code}")
+                        val bytes = res.body!!.bytes()
+                        synchronized(first) { first[video] = First(bytes, a.size) }
                         Log.i(TAG, "yt: preparada $video (${bytes.size / 1024} KB en ${System.currentTimeMillis() - t} ms)")
                     }
                 } catch (e: Exception) {
@@ -269,6 +321,8 @@ class Yt(private val client: OkHttpClient) {
     }
 
     class NotFound : Exception("no está en YouTube Music")
+    /** the video is there no more, or not for this country */
+    class Gone(why: String) : Exception(why)
 
     companion object {
         private const val TAG = "reproductor"
@@ -278,8 +332,12 @@ class Yt(private val client: OkHttpClient) {
         /** YouTube Music's search, only songs */
         private const val SONGS_ONLY = "EgWKAQIIAWoKEAkQBRAKEAMQBA=="
         private const val SESSION_MS = 3_600_000L
-        /** how alike a result found by «artist title» must be (artist and title 2 each, length up to 2): two things of the three */
-        private const val MIN_ALIKE = 3
+        /** an address whose end arrived this long ago is not asked again before playing it */
+        private const val CHECKED_MS = 120_000L
+        /** times in a row a song's next bytes are asked for before giving up */
+        private const val TRIES = 6
+        /** visits made in a row to find a good one */
+        private const val VISITS = 8
         private const val PIECE = 4L shl 20
         private const val FIRST_PIECE = 256L shl 10
         private const val FIRST_KEPT = 60

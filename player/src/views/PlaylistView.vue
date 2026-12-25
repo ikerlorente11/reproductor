@@ -48,11 +48,13 @@
         </div>
         <p v-if="query.length && !found.length" class="rp-muted">Nada con «{{ songFilter.trim() }}» en esta lista.</p>
         <ol class="rp-tracks">
-          <li v-for="r in shownRows" :key="r.song.key" :class="{ on: nowPlaying?.key === r.song.key }" @dblclick="play(songs, r.song)">
-            <button class="rp-tplay" @click="play(songs, r.song)"><span class="rp-tnum">{{ r.n }}</span><span class="rp-ticon"><i :class="['rp-i', nowPlaying?.key === r.song.key && player.playing ? 'rp-i-pause' : 'rp-i-play']" aria-hidden="true"></i></span></button>
-            <span class="rp-tinfo"><span class="rp-ellipsis" @click="phone && play(songs, r.song)">{{ r.song.title }}</span>
+          <li v-for="r in shownRows" :key="r.song.key" :class="{ on: nowPlaying?.key === r.song.key, off: notOnYt(r.song) }" @dblclick="start(r.song)">
+            <span v-if="notOnYt(r.song)" class="rp-tplay rp-tnum">{{ r.n }}</span>
+            <button v-else class="rp-tplay" @click="start(r.song)"><span class="rp-tnum">{{ r.n }}</span><span class="rp-ticon"><i :class="['rp-i', nowPlaying?.key === r.song.key && player.playing ? 'rp-i-pause' : 'rp-i-play']" aria-hidden="true"></i></span></button>
+            <span class="rp-tinfo"><span class="rp-ellipsis" @click="phone && start(r.song)">{{ r.song.title }}</span>
               <small class="rp-muted rp-ellipsis"><PlaceMark :place="of(r.song)" />{{ r.song.artist }}<template v-if="r.song.album"> · {{ r.song.album }}</template></small></span>
             <span class="rp-tright">
+              <span v-if="notOnYt(r.song)" class="rp-badge" title="No está en YouTube Music: no se puede escuchar">No disponible</span>
               <button :class="['rp-mini', 'rp-like', { 'rp-hover': !isLiked(r.song), on: isLiked(r.song) }]" :title="isLiked(r.song) ? 'Quitar de Me gusta' : 'Me gusta'"
                       :aria-pressed="isLiked(r.song)" @click="toggleLike(r.song)"><i :class="['rp-i', isLiked(r.song) ? 'rp-i-heart-fill' : 'rp-i-heart']" aria-hidden="true"></i></button>
               <!-- to another list, or out of this one too (its tick) -->
@@ -149,12 +151,13 @@ import OfflineButton, { keepList } from './OfflineButton.vue'
 import PlaceMark, { usePlaces } from './PlaceMark.vue'
 import PlaceLegend from './PlaceLegend.vue'
 import { isPhone as phone, toggleRow } from '../lib/phone'
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { Playlist, PlaylistEntry, PlaylistSong, Release } from '../lib/api'
 import { downloadState, fmtTime, isBusy, kindLabel, playlistSongs, fmtDate, type Song } from '../lib/library'
 import { nowPlaying, play, player } from '../lib/player'
 import { useStore } from '../lib/store'
 import { useGrowing } from '../lib/growing'
+import { notOnYt, ytMusic } from '../lib/ytmusic'
 import { isLiked, toggleLike } from '../lib/mine'
 import SongToList from './SongToList.vue'
 
@@ -195,6 +198,13 @@ const found = computed(() => {
 /** the rows drawn: the first ones, more as one scrolls (a list of a thousand songs opens at once) */
 const { shown, end } = useGrowing()
 const shownRows = computed(() => found.value.slice(0, shown.value))
+/** plays the list from that song (one YouTube Music does not have, nothing) */
+const start = (song: Song) => { if (!notOnYt(song)) play(songs.value, song) }
+// the rows shown are looked for on YouTube Music: one it does not have says so before it is touched
+// (the first ones: the rest, when their turn to play comes near)
+let looking = 0
+watch(shownRows, (rows) => { const n = ++looking; ytMusic()?.check(rows.slice(0, 30).map((r) => r.song), () => n === looking) }, { immediate: true })
+onBeforeUnmount(() => { looking = -1 })
 /** the songs of the cloud (what «Guardar en este equipo» keeps) */
 const cloudPaths = computed(() => (pl.value?.songs || []).filter((s) => s.path && !s.stream).map((s) => s.path))
 /** songs not in the cloud yet (with «Descargar» on: what is still to come down) */

@@ -47,7 +47,8 @@ export interface Files {
   /** to the cloud's bin; a file already gone counts as removed */
   remove(path: string): Promise<void>
   /** a URL the audio element can play */
-  play(song: Song): Promise<Playable>
+  /** `now`: it is about to sound: one YouTube does not give whole fails here, not halfway */
+  play(song: Song, now?: boolean): Promise<Playable>
   /** it can play a song one does not have (`Song.stream`), straight from YouTube Music */
   stream?: boolean
   /** those songs (the ones a page shows) are got ready beforehand, so they sound at once when played */

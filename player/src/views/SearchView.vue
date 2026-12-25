@@ -16,7 +16,7 @@
       <div v-else class="rp-search-start">
         <span class="rp-search-start-icon"><i class="rp-i rp-i-search" aria-hidden="true"></i></span>
         <strong>Todo el catálogo, a un toque</strong>
-        <span class="rp-muted">Artistas, discos, canciones y listas de Deezer. Suena al momento; «Seguir» y «Guardar» lo ponen en tu
+        <span class="rp-muted">{{ ytMusic() ? 'Canciones de YouTube Music, con los artistas, discos y listas de Deezer' : 'Artistas, discos, canciones y listas de Deezer' }}. Suena al momento; «Seguir» y «Guardar» lo ponen en tu
           biblioteca sin descargar nada, y «Descargar» lo baja a {{ where }}.</span>
         <span class="rp-muted rp-small">{{ recents.list.length ? 'Toca la caja para ver lo último que buscaste.' : 'Lo que busques y abras quedará en «Recientes», al tocar la caja.' }}</span>
       </div>
@@ -41,6 +41,7 @@
     </ul>
 
     <h2 v-if="tab === 'all' && tracks.length" class="rp-h2 rp-search-sec">Canciones <a v-if="tracks.length > LIMIT.tracks" href="#" class="rp-small rp-muted" @click.prevent="setTab('tracks')">Ver todas</a></h2>
+    <p v-if="unsure && (tab === 'all' || tab === 'tracks') && tracks.length" class="rp-muted rp-small">{{ unsure }}</p>
     <TrackList v-if="(tab === 'all' || tab === 'tracks') && tracks.length" :hits="cut(tracks, 'tracks')" show-artist show-album @changed="refreshTracks" />
 
     <h2 v-if="tab === 'all' && albums.length" class="rp-h2 rp-search-sec">Discos <a v-if="albums.length > LIMIT.albums" href="#" class="rp-small rp-muted" @click.prevent="setTab('albums')">Ver todos</a></h2>
@@ -91,6 +92,7 @@ import { useStore } from '../lib/store'
 import AddToPlaylist from './AddToPlaylist.vue'
 import TrackList from './TrackList.vue'
 import { isPhone } from '../lib/phone'
+import { ytMusic } from '../lib/ytmusic'
 
 type Tab = 'all' | 'artists' | 'albums' | 'playlists' | 'tracks'
 const TABS: { value: Tab; label: string }[] = [
@@ -121,6 +123,23 @@ const count = computed(() => (tab.value === 'all'
   ? artists.value.length + albums.value.length + lists.value.length + tracks.value.length
   : ({ artists: artists.value, albums: albums.value, playlists: lists.value, tracks: tracks.value })[tab.value].length))
 
+/** The songs: YouTube Music's (what they play from), with what Deezer knows of them; Deezer's alone without it (the web),
+ *  or if it could not be asked. `partial`: those there are already, while the rest of Deezer's data comes. */
+const unsure = ref('')
+async function searchSongs(q: string, partial?: (hits: TrackHit[]) => void): Promise<TrackHit[]> {
+  const yt = ytMusic()
+  const deezer = api.searchTracks(q)
+  if (!yt) return deezer
+  try {
+    const hits = await yt.searchTracks(q, deezer, (one) => api.searchTracks(one), partial)
+    unsure.value = ''
+    return hits
+  } catch (err: any) {
+    unsure.value = `${err?.message || 'YouTube Music no responde'}. Estas canciones son de Deezer: puede que alguna no se pueda escuchar.`
+    return deezer
+  }
+}
+
 async function run() {
   const q = query.value.trim()
   // Keep the words in the URL (back from an artist lands on the same results), without a history entry.
@@ -134,11 +153,12 @@ async function run() {
     artists.value = kept.artists; albums.value = kept.albums; tracks.value = kept.tracks; lists.value = kept.lists
   }
   const mine = ++seq
+  const early = (hits: TrackHit[]) => { if (mine === seq) tracks.value = hits }
   busy.value = true
   error.value = ''
   try {
     if (tab.value === 'all') {
-      const got = await Promise.allSettled([api.search(q), api.searchTracks(q), api.searchAlbums(q), api.searchPlaylists(q)])
+      const got = await Promise.allSettled([api.search(q), searchSongs(q, early), api.searchAlbums(q), api.searchPlaylists(q)])
       if (mine !== seq) return
       const failed = got.find((g): g is PromiseRejectedResult => g.status === 'rejected')
       if (got.every((g) => g.status === 'rejected')) throw failed!.reason
@@ -148,7 +168,7 @@ async function run() {
     } else if (tab.value === 'artists') artists.value = await api.search(q)
     else if (tab.value === 'albums') albums.value = await api.searchAlbums(q)
     else if (tab.value === 'playlists') lists.value = await api.searchPlaylists(q)
-    else tracks.value = await api.searchTracks(q)
+    else { const hits = await searchSongs(q, early); if (mine === seq) tracks.value = hits }
     if (mine === seq) {
       searched.value = `${tab.value}:${q}`
       keepSearch({ results: { key: searched.value, artists: artists.value, albums: albums.value, tracks: tracks.value, lists: lists.value } satisfies Results })
@@ -228,7 +248,7 @@ async function downloadAlbum(a: AlbumHit) {
 }
 async function refreshTracks() {
   const q = query.value.trim()
-  if (q) tracks.value = await api.searchTracks(q).catch(() => tracks.value)
+  if (q) tracks.value = await searchSongs(q).catch(() => tracks.value)
 }
 
 onMounted(() => {

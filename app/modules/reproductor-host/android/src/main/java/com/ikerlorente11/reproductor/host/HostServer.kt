@@ -124,6 +124,7 @@ class HostServer(private val context: Context, port: Int) : NanoHTTPD("127.0.0.1
                 path == "/host/remind" -> remindRoute(session)
                 path == "/host/yt/prepare" -> { yt.prepare(body(session).optJSONArray("songs") ?: JSONArray()); empty() }
                 path == "/host/yt/q" -> ytSong(session)
+                path == "/host/yt/check" -> ytCheck(session)
                 path == "/host/dl/song" -> json(Response.Status.OK, dl.song(body(session)))
                 path == "/host/dl/remove" -> { dl.remove(body(session).optJSONArray("paths") ?: JSONArray()); empty() }
                 path.startsWith("/host/library") -> libraryRoute(session, path.removePrefix("/host/library").trimStart('/'))
@@ -139,7 +140,7 @@ class HostServer(private val context: Context, port: Int) : NanoHTTPD("127.0.0.1
         } catch (e: Cloud.NotFound) {
             notFound(path)
         } catch (e: Yt.NotFound) {
-            notFound(path)
+            json(Response.Status.NOT_FOUND, JSONObject().put("detail", e.message))
         } catch (e: IllegalArgumentException) {
             json(Response.Status.BAD_REQUEST, JSONObject().put("detail", e.message ?: e.toString()))
         } catch (e: Exception) {
@@ -170,7 +171,7 @@ class HostServer(private val context: Context, port: Int) : NanoHTTPD("127.0.0.1
         .put("library", library.allowed())
         .put("music", settings.musicDir().absolutePath)
         // what this app's host knows how to do (a page newer than the app asks before using it)
-        .put("features", JSONArray().put("yt").put("dl").put("offline-cancel").put("share").put("vibrate").put("remind")
+        .put("features", JSONArray().put("yt").put("yt-check").put("dl").put("offline-cancel").put("share").put("vibrate").put("remind")
             .apply { if (Sharing.canSave) put("save") })
 
     /** The notices at a time (Reminders): GET whether they are allowed and those set; POST sets one; DELETE `?id=`. */
@@ -251,7 +252,7 @@ class HostServer(private val context: Context, port: Int) : NanoHTTPD("127.0.0.1
     private fun ytSong(session: IHTTPSession): Response {
         val p = session.parameters
         val piece = yt.piece(p["artist"]?.firstOrNull() ?: "", p["title"]?.firstOrNull() ?: "", p["d"]?.firstOrNull()?.toDoubleOrNull()?.toLong() ?: 0,
-                             p["isrc"]?.firstOrNull() ?: "", session.headers["range"])
+                             p["isrc"]?.firstOrNull() ?: "", videosOf(p), session.headers["range"])
         val response = if (piece.length >= 0) newFixedLengthResponse(status(piece.status), piece.mime, piece.stream, piece.length)
             else newChunkedResponse(status(piece.status), piece.mime, piece.stream)
         response.setGzipEncoding(false)
@@ -259,6 +260,25 @@ class HostServer(private val context: Context, port: Int) : NanoHTTPD("127.0.0.1
         response.addHeader("Cache-Control", "no-store")
         piece.contentRange?.let { response.addHeader("Content-Range", it) }
         return response
+    }
+
+    /** the song's videos the page found (`v=a,b`; none: this host looks for it) */
+    private fun videosOf(p: Map<String, List<String>>) = p["v"]?.firstOrNull().orEmpty().split(',').filter { it.isNotEmpty() }
+
+    /** `/host/yt/check?…` (as `/host/yt/q`): whether YouTube gives that song to its end, asked before it sounds. `gone`: it
+     *  is not there (not a failure of the moment). */
+    private fun ytCheck(session: IHTTPSession): Response {
+        val p = session.parameters
+        val said = JSONObject()
+        try {
+            yt.ready(yt.search(p["artist"]?.firstOrNull() ?: "", p["title"]?.firstOrNull() ?: "", p["d"]?.firstOrNull()?.toDoubleOrNull()?.toLong() ?: 0,
+                               p["isrc"]?.firstOrNull() ?: "", videosOf(p)))
+            said.put("ok", true)
+        } catch (e: Exception) {
+            Log.w("reproductor", "yt: no se puede escuchar «${p["title"]?.firstOrNull()}»: ${e.message}")
+            said.put("ok", false).put("gone", e is Yt.NotFound || e is Yt.Gone).put("reason", if (e is java.io.IOException) "sin conexión con YouTube" else e.message ?: e.toString())
+        }
+        return json(Response.Status.OK, said)
     }
 
     // ---- any server, for the page: `/host/fetch?url=`, the headers to send in X-Fetch-Headers (JSON) ----

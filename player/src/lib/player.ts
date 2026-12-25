@@ -12,6 +12,7 @@ import { logEvent, logListen, type ListenEnd } from './diary.ts'
 import { analysisOf, analyze, loadAnalyses, typicalLufs } from './analysis.ts'
 import { activeBands, BANDS, eq, setOutput as setEqOutput } from './eq.ts'
 import { quality, QUALITIES } from './quality.ts'
+import { notOnYt, ytMusic } from './ytmusic.ts'
 
 type Resolved = { url: string; release?: () => void }
 
@@ -339,7 +340,9 @@ try { state.volume = Number(localStorage.getItem('reproductor.volume') ?? 1) } c
 try { state.rate = Math.min(3, Math.max(0.25, Number(localStorage.getItem('reproductor.rate') ?? 1) || 1)) } catch (_) {}
 try { state.repeat = localStorage.getItem('reproductor.repeat') === '1' } catch (_) {}
 
-let resolver: ((song: Song) => Promise<Resolved>) | null = null
+/** `now`: it is about to sound (it is made sure that it can, whole); else its address as far as it is known */
+type Resolver = (song: Song, now?: boolean) => Promise<Resolved>
+let resolver: Resolver | null = null
 let audio: AudioOutput | null = null
 let customOutput: (() => AudioOutput) | null = null
 let current: Resolved | null = null
@@ -394,7 +397,7 @@ export const nowPlaying = computed<Song | null>(() => state.queue[state.index] |
 export const hasPrev = computed(() => state.index > 0 || (state.repeat && state.queue.length > 0))
 export const hasNext = computed(() => state.index < state.queue.length - 1 || (state.repeat && state.queue.length > 0))
 
-export function setResolver(fn: (song: Song) => Promise<Resolved>) { resolver = fn }
+export function setResolver(fn: Resolver) { resolver = fn }
 
 // ---- a song to listen to (from YouTube Music) that one has after all: it plays from one's own copy, sooner ----
 /** For songs to listen to (`stream`), the user's own copy of each, or null (the app knows where: this device's music,
@@ -748,7 +751,8 @@ let preloading = ''
 
 /** The song that comes after the current one, if it is known now (a repeated queue shuffles again: not known). */
 function upcoming(): Song | null {
-  if (state.index < state.queue.length - 1) return state.queue[state.index + 1]
+  const after = playableFrom(state.index + 1)
+  if (after >= 0) return state.queue[after]
   if (state.repeat && !state.shuffle && state.queue.length) return state.queue[0]
   return null
 }
@@ -761,10 +765,10 @@ async function preloadNext() {
   preloading = song.key
   const mine = seq
   try {
-    const resolved = await resolver(song)
+    const resolved = await resolver(song, true)
     if (mine !== seq || preloading !== song.key || upcoming()?.key !== song.key) { resolved.release?.(); return }
     preloaded = { key: song.key, resolved }
-    audio.preload(toItem(song, resolved.url, state.index < state.queue.length - 1 ? state.index + 1 : 0))
+    audio.preload(toItem(song, resolved.url, Math.max(0, playableFrom(state.index + 1))))
   } catch (_) {
     // it will be tried again when it comes
   } finally {
@@ -905,7 +909,7 @@ const windowTo = (i: number) => i + WINDOW_AFTER + 1
 /** the window's songs and their sound (measured later, or the settings changed: it is sent again) */
 const windowKeys = (i: number) => {
   const from = windowFrom(i)
-  return state.queue.slice(from, windowTo(i)).map((s, j) => { const x = soundOf(from + j); return [s.key, x.gain, x.start, x.end].join('|') }).join('\n')
+  return state.queue.slice(from, windowTo(i)).map((s, j) => { const x = soundOf(from + j); return [s.key, x.gain, x.start, x.end, s.stream ? ytMusic()?.known(s.stream)?.join() ?? '?' : ''].join('|') }).join('\n')
 }
 
 async function windowAround(i: number): Promise<{ items: OutputItem[]; index: number }> {
@@ -913,6 +917,7 @@ async function windowAround(i: number): Promise<{ items: OutputItem[]; index: nu
   const songs = state.queue.slice(from, windowTo(i))
   const items = await Promise.all(songs.map(async (s, j) => {
     if (from + j === i) return toItem(s, '', i)   // the current one: playAt puts its URL
+    if (notOnYt(s)) return null   // YouTube Music does not have it: the output does not even try
     try { return toItem(s, (await resolver!(s)).url, from + j) } catch (_) { return null }
   }))
   // a song that cannot be resolved stays out
@@ -944,6 +949,19 @@ function refreshWindow() {
   }, 300)
 }
 watch(() => [state.queue, state.index], refreshWindow)
+
+/** The next songs of the queue are looked for on YouTube Music while this one plays: one it does not have is known before
+ *  its turn, and skipped. */
+const LOOK_AHEAD = 5
+let lookTimer: ReturnType<typeof setTimeout> | null = null
+watch(() => [state.queue, state.index], () => {
+  if (lookTimer) clearTimeout(lookTimer)
+  lookTimer = setTimeout(() => {
+    const yt = ytMusic()
+    const next = state.queue.slice(state.index + 1, state.index + 1 + LOOK_AHEAD).filter((s) => s.stream && !yt?.known(s.stream))
+    if (yt && next.length && state.index >= 0) yt.check(next).then(refreshWindow)
+  }, 1500)
+})
 
 /** The output went to another song of its window by itself (one ended, or the notification's buttons). */
 function moved(key: string) {
@@ -1116,7 +1134,7 @@ async function playAt(i: number, auto = false): Promise<boolean> {
         mediaSong(song)
       }
     }
-    const resolved = takePreloaded(song) ?? await resolver(song)
+    const resolved = takePreloaded(song) ?? await resolver(song, true)
     if (mine !== seq) { resolved.release?.(); return false }  // the user already moved on
     current?.release?.()
     current = resolved
@@ -1137,8 +1155,10 @@ async function playAt(i: number, auto = false): Promise<boolean> {
   } catch (err: any) {
     // a browser tab never touched may not make sound by itself (autoplay): say what to do
     const status = err?.statusCode ?? err?.status ?? err?.response?.status
-    const why = err?.name === 'NotAllowedError' ? 'el navegador no deja sonar una pestaña que no has tocado: pulsa ▶ en ella'
-      : song.stream ? 'YouTube Music no la da ahora mismo (o no la encuentra)'
+    /** YouTube Music does not have it (not a failure of the connection) */
+    const gone = !!err?.missing
+    const why = gone ? 'no está en YouTube Music' : err?.name === 'NotAllowedError' ? 'el navegador no deja sonar una pestaña que no has tocado: pulsa ▶ en ella'
+      : song.stream ? `YouTube Music no la da ahora mismo${err?.reason ? ` (${err.reason})` : ''}`
       : status === 404 || /not found/i.test(String(err?.message)) ? (song.device || song.path.startsWith('pocket:') ? 'el archivo ya no está en este dispositivo' : 'la canción ya no está en tu nube')
       : err?.message || String(err)
     // the song the person chose stays, with what happened (▶ tries it again): another one sounding instead is not what
@@ -1146,12 +1166,12 @@ async function playAt(i: number, auto = false): Promise<boolean> {
     // does (not when the browser is what does not let it sound, nor without network, nor after several in a row: the
     // next ones would not either, and it would run through the whole list without playing any)
     const offline = typeof navigator !== 'undefined' && navigator.onLine === false
-    const goOn = auto && song.stream && err?.name !== 'NotAllowedError' && !offline && ++failedInARow < FAILED_IN_A_ROW
-    const gaveUp = auto && song.stream && !goOn && failedInARow >= FAILED_IN_A_ROW
+    const goOn = auto && song.stream && err?.name !== 'NotAllowedError' && !offline && (gone || ++failedInARow < FAILED_IN_A_ROW)
+    const gaveUp = auto && song.stream && !gone && !goOn && failedInARow >= FAILED_IN_A_ROW
     if (mine === seq) state.error = `No se pudo reproducir «${song.title}»: ${offline ? 'sin conexión' : why}`
       + (gaveUp ? ` (y tampoco las ${failedInARow - 1} anteriores: ¿va bien la conexión?)` : '')
-      + (!goOn && err?.name !== 'NotAllowedError' ? ' · pulsa ▶ para intentarlo otra vez' : '')
-    if (goOn) setTimeout(() => { if (mine === seq) advance() }, 1500)
+      + (!goOn && !gone && err?.name !== 'NotAllowedError' ? ' · pulsa ▶ para intentarlo otra vez' : '')
+    if (goOn) setTimeout(() => { if (mine === seq) advance() }, gone ? 0 : 1500)
     return false
   } finally {
     if (mine === seq) state.loading = false
@@ -1161,16 +1181,20 @@ async function playAt(i: number, auto = false): Promise<boolean> {
 /** Play `pool` from `start` (or from the beginning / a random song). `source`: where it comes from (else the page's). */
 export function play(pool: Song[], start: Song | null = null, shuffle = state.shuffle, source?: PlaySource | null) {
   if (start && nowPlaying.value?.key === start.key && pool.some((s) => s.key === start.key)) { toggle(); return }
+  // what YouTube Music does not have does not go in
+  pool = pool.filter((s) => s === start || !notOnYt(s))
   state.shuffle = shuffle
   state.source = source !== undefined ? source : sourceOf?.() ?? null
   resumeAt = 0   // a new queue starts at the start of its song
   const { queue, index } = queueFrom(pool, start, shuffle)
   state.queue = queue
-  if (index >= 0) playAt(index)
+  // no song chosen: the first one that can sound
+  if (index >= 0) playAt(index, !start)
 }
 
 /** Add songs right after the current one. */
 export function playNext(songs: Song[]) {
+  songs = songs.filter((s) => !notOnYt(s))
   const at = state.index + 1
   const keys = new Set(songs.map((s) => s.key))
   const before = state.queue.slice(0, at).filter((s, i) => i === state.index || !keys.has(s.key))
@@ -1181,7 +1205,7 @@ export function playNext(songs: Song[]) {
 }
 export function enqueue(songs: Song[]) {
   const keys = new Set(state.queue.map((s) => s.key))
-  state.queue = [...state.queue, ...songs.filter((s) => !keys.has(s.key))]
+  state.queue = [...state.queue, ...songs.filter((s) => !keys.has(s.key) && !notOnYt(s))]
   if (state.index < 0) playAt(0)
 }
 export function jump(i: number) { playAt(i) }
@@ -1197,15 +1221,21 @@ export function toggle() {
   if (a.paused) a.play().catch(() => {})
   else a.pause()
 }
+/** The queue's first song from `i` on that is not known to be missing from YouTube Music (-1: none). */
+function playableFrom(i: number): number {
+  for (; i < state.queue.length; i++) if (!notOnYt(state.queue[i])) return i
+  return -1
+}
 /** ⏭: the next song, chosen by the person (if it fails, it stays there). */
 export function next(): boolean { return nextSong(false) }
 /** On to the next song by itself (the one playing ended, or failed). */
 function advance(): boolean { return nextSong(true) }
 function nextSong(auto: boolean): boolean {
-  if (state.index < state.queue.length - 1) { playAt(state.index + 1, auto); return true }
-  if (state.repeat && state.queue.length) {
+  const after = playableFrom(state.index + 1)
+  if (after >= 0) { playAt(after, auto); return true }
+  if (state.repeat && playableFrom(0) >= 0) {
     if (state.shuffle) state.queue = shuffled(state.queue)
-    playAt(0, auto)
+    playAt(playableFrom(0), auto)
     return true
   }
   return false

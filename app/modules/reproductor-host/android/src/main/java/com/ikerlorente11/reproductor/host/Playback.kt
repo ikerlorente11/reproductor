@@ -22,6 +22,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -418,6 +419,9 @@ class Playback(
             .setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            // the whole song comes down as it starts (its bytes allowing): a network lost later does not cut it
+            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(LOADED_MS, LOADED_MS, DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS).build())
             .build()
             .also {
                 player = it
@@ -670,6 +674,8 @@ class Playback(
         private const val SLEEP_TICK_MS = 250L
         /** after this many songs failing in a row it stops going on to the next one */
         private const val FAILED_IN_A_ROW = 3
+        /** how much of what comes is loaded beforehand (up to the memory the player gives it, ~13 MB) */
+        private const val LOADED_MS = 600_000
         /** where it is is kept every this many ticks while it plays (5 s) */
         private const val KEEP_EVERY = 10
         /** the widget's progress bar moves every this many ticks (1 s) */

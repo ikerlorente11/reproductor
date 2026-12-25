@@ -38,7 +38,7 @@ class Dl(private val context: Context, private val client: OkHttpClient, private
         val artist = str("artist")
         val title = str("title")
         val t = System.currentTimeMillis()
-        val video = yt.search(artist, title, o.optDouble("duration", 0.0).toLong(), str("isrc"))
+        val video = yt.search(artist, title, o.optDouble("duration", 0.0).toLong(), str("isrc")).first()
         val dir = File(context.cacheDir, "dl").also { it.mkdirs() }
         val raw = File(dir, "$video.part")
         val plain = File(dir, "$video.m4a")

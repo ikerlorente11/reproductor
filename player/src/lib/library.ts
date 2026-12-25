@@ -143,7 +143,7 @@ export interface Song {
   artistName?: string
   /** a song one does not have, heard straight from YouTube Music (an app that can: Files.stream), found by these
    *  (its ISRC first: the recording's own code, which finds that very version) */
-  stream?: { artist: string; title: string; duration: number; isrc?: string | null }
+  stream?: { artist: string; title: string; duration: number; isrc?: string | null; /** its videos there, once found (ytmusic.ts) */ videos?: string[] }
   /** a song of this device found for a song to listen to (localize.ts): that one, which plays on other devices too */
   listen?: Song
   /** what its tags say (this device's songs, Subsonic's and Jellyfin's): for the year's summary (diary.ts) */
@@ -181,7 +181,8 @@ export function heldSongs(hits: TrackHit[]): Song[] {
 export function toListen(t: TrackHit): Song {
   return {
     key: `yt:${t.id}`, path: '', title: t.title, artist: t.artist_name, album: t.album_title, cover: t.cover, duration: t.duration,
-    trackId: t.id, artistId: t.artist_id, albumId: t.album_id, stream: { artist: t.artist_name, title: t.title, duration: t.duration, isrc: t.isrc || null }
+    // one only YouTube Music has (its id is not Deezer's: negative)
+    trackId: t.id > 0 ? t.id : null, artistId: t.artist_id, albumId: t.album_id, stream: { artist: t.artist_name, title: t.title, duration: t.duration, isrc: t.isrc || null }
   }
 }
 /** The songs of a list of the catalogue (an album, a Deezer playlist, an artist's most listened): those one has; with
