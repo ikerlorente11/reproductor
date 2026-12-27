@@ -210,6 +210,9 @@ function current(url: string): string {
   return u.href
 }
 
+/** ms between two times the page asks the player which song it is on, while it plays on screen */
+const CHECK_EVERY = 4000
+
 export function nativeOutput(): AudioOutput {
   let paused = true
   let time = 0
@@ -229,9 +232,13 @@ export function nativeOutput(): AudioOutput {
   /** songs this page asked the player for (`load`), and those still on their way to it */
   let loads = 0
   let loading = 0
+  /** the song the page knows the player is on (the one it asked for, or the last one the player said): the player is
+   *  only believed about another one. Saying again the one it knows would take the page back from a song just chosen
+   *  there, still on its way here. */
+  let told: string | null = null
   /** What the player did while this page slept (or before it was loaded again): its song, its second, whether it plays.
    *  False: it did not answer. */
-  async function resync(): Promise<boolean> {
+  async function resync(journal = true): Promise<boolean> {
     if (!on) return false
     try {
       const asked = loads
@@ -244,7 +251,7 @@ export function nativeOutput(): AudioOutput {
       if (now('eq') && eqBands) cmd({ op: 'eq', bands: eqBands }).catch(() => {})
       if (now('boost') && boost) cmd({ op: 'boost', db: boost }).catch(() => {})
       if (s.output?.key) on.output?.(s.output.key, s.output.name)
-      takeJournal()
+      if (journal) takeJournal()
       // the sleep timer went off while this page slept
       if (s.sleeping === false) on.slept?.()
       // a song was asked for meanwhile: this may be where the player was before it (the page would go back to that
@@ -253,7 +260,7 @@ export function nativeOutput(): AudioOutput {
       // the app was closed: where the player was kept (it went on while this page slept)
       if (!s.loaded) { if (s.saved) on.resumed?.(s.saved.key, s.saved.t, s.saved.at); return true }
       loaded = true
-      if (s.key) on.moved?.(s.key)
+      if (s.key && s.key !== told) { told = s.key; on.moved?.(s.key) }
       if (s.d) on.duration(s.d)
       if (typeof s.t === 'number') { time = s.t; on.time(s.t) }
       if (s.playing && paused) { paused = false; on.play() } else if (!s.playing && !paused) { paused = true; on.pause() }
@@ -270,7 +277,7 @@ export function nativeOutput(): AudioOutput {
     if (asking) { pending = key; return }
     asking = true
     try {
-      if (!await resync()) on?.moved?.(key)
+      if (!await resync()) { told = key; on?.moved?.(key) }
     } finally {
       asking = false
       if (pending !== null) { const next = pending; pending = null; movedTo(next) }
@@ -309,10 +316,19 @@ export function nativeOutput(): AudioOutput {
 
   /** when the player last said something: while it plays it tells the second twice a second */
   let heard = Date.now()
+  /** when the player was last asked which song it is on */
+  let checked = Date.now()
   setInterval(() => {
-    if (paused || document.hidden || Date.now() - heard < 3000) return
+    if (paused || document.hidden) return
+    if (Date.now() - heard < 3000) {
+      // playing and on screen: every few seconds the player is asked which song it is on. Its saying so (`moved`) is
+      // not all the page goes by: with the screen on, it went on to the next song and the page (the player, the
+      // lyrics) stayed on the one before
+      if (Date.now() - checked >= CHECK_EVERY) { checked = Date.now(); resync(false) }
+      return
+    }
     // playing, on screen and silent: the events stopped coming (the bar froze until the screen went off and on)
-    heard = Date.now()
+    heard = checked = Date.now()
     resync()
     reopenHostEvents()
   }, 1000)
@@ -342,6 +358,7 @@ export function nativeOutput(): AudioOutput {
     async load(items, index, from) {
       loaded = true
       time = from
+      told = items[index]?.key ?? null
       loads++
       loading++
       try { await cmd({ op: 'load', items: items.map(absolute), index, from }) } finally { loading-- }
@@ -360,7 +377,7 @@ export function nativeOutput(): AudioOutput {
     get sleep() {
       return features.includes('sleep') ? (timer: SleepTimer | null) => { cmd({ op: 'sleep', ...(timer || {}) }).catch(() => {}) } : undefined
     },
-    clear() { loaded = false; paused = true; cmd({ op: 'clear' }).catch(() => {}) },
+    clear() { loaded = false; paused = true; told = null; cmd({ op: 'clear' }).catch(() => {}) },
     get paused() { return paused },
     get currentTime() { return time },
     get loaded() { return loaded },
