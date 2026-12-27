@@ -408,6 +408,9 @@ let localizer: Localizer | null = null
  *  have come down meanwhile). */
 const owned = new Map<string, { found: Promise<Song | null>; at: number }>()
 const ASK_AGAIN = 5 * 60 * 1000
+/** The songs to listen to that became one's own copy in the queue: the key each had → its copy's (an output that goes
+ *  by itself may still have it by the old one). */
+const became = new Map<string, string>()
 /** How long a song about to play waits to know whether one has it (then it plays from YouTube Music). */
 const OWN_WAIT = 1500
 export function setLocalizer(fn: Localizer | null) {
@@ -460,6 +463,7 @@ function localizeQueue() {
     if (!own.size || state.queue !== queue) return
     const playing = state.queue[state.index]
     const next = queue.map((s) => (s === playing ? s : own.get(s.key) || s))
+    next.forEach((s, j) => { if (s !== queue[j]) became.set(queue[j].key, s.key) })
     // only when something changed (else the queue set again would ask again, for ever)
     if (next.some((s, j) => s !== queue[j])) state.queue = next
   }, 400)
@@ -965,12 +969,16 @@ watch(() => [state.queue, state.index], () => {
 
 /** The output went to another song of its window by itself (one ended, or the notification's buttons). */
 function moved(key: string) {
-  if (state.queue[state.index]?.key === key) return
-  // the nearest song with that key (a queue may have it twice)
+  // the song with that key, or the copy of one's own it became in the queue after the output got its window (not
+  // found, the page stayed on the song before while this one sounded)
+  const own = became.get(key)
+  const is = (s: Song | undefined) => !!s && (s.key === key || s.key === own)
+  if (is(state.queue[state.index])) return
+  // the nearest one (a queue may have it twice)
   let found = -1
   for (let d = 1; d <= state.queue.length && found < 0; d++) {
-    if (state.queue[state.index + d]?.key === key) found = state.index + d
-    else if (state.queue[state.index - d]?.key === key) found = state.index - d
+    if (is(state.queue[state.index + d])) found = state.index + d
+    else if (is(state.queue[state.index - d])) found = state.index - d
   }
   if (found < 0) return
   closeListen('skip')
@@ -1130,6 +1138,7 @@ async function playAt(i: number, auto = false): Promise<boolean> {
       if (mine !== seq) return false
       if (own !== song && state.queue[i] === song) {
         state.queue = state.queue.map((s, j) => (j === i ? own : s))
+        became.set(song.key, own.key)
         song = own
         mediaSong(song)
       }

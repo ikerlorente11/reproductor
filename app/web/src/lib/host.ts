@@ -226,10 +226,16 @@ export function nativeOutput(): AudioOutput {
            saved?: { key: string; t: number; at: number } | null; features?: string[]; sleeping?: boolean
            output?: { key: string; name: string }; journal?: (HeardPlay & { id: number })[] }>('/host/audio', body)
   const absolute = (it: OutputItem): OutputItem => ({ ...it, url: it.url ? current(it.url) : '', cover: it.cover ? current(it.cover) : null })
-  /** What the player did while this page slept (or before it was loaded again): its song, its second, whether it plays. */
-  async function resync() {
-    if (!on) return
+  /** songs this page asked the player for (`load`), and those still on their way to it */
+  let loads = 0
+  let loading = 0
+  /** What the player did while this page slept (or before it was loaded again): its song, its second, whether it plays.
+   *  False: it did not answer. */
+  async function resync(): Promise<boolean> {
+    if (!on) return false
     try {
+      const asked = loads
+      const busy = loading > 0
       const s = await cmd({ op: 'state' })
       const could = new Set(features)
       features = s.features || []
@@ -241,14 +247,34 @@ export function nativeOutput(): AudioOutput {
       takeJournal()
       // the sleep timer went off while this page slept
       if (s.sleeping === false) on.slept?.()
+      // a song was asked for meanwhile: this may be where the player was before it (the page would go back to that
+      // song while the new one sounds); the song asked for says where it is as it loads
+      if (busy || loading > 0 || asked !== loads) return true
       // the app was closed: where the player was kept (it went on while this page slept)
-      if (!s.loaded) { if (s.saved) on.resumed?.(s.saved.key, s.saved.t, s.saved.at); return }
+      if (!s.loaded) { if (s.saved) on.resumed?.(s.saved.key, s.saved.t, s.saved.at); return true }
       loaded = true
       if (s.key) on.moved?.(s.key)
       if (s.d) on.duration(s.d)
       if (typeof s.t === 'number') { time = s.t; on.time(s.t) }
       if (s.playing && paused) { paused = false; on.play() } else if (!s.playing && !paused) { paused = true; on.pause() }
-    } catch (_) {}
+      return true
+    } catch (_) { return false }
+  }
+  /** The player says it went to another song: which one it is on is asked of it now, not taken from the event. A page
+   *  held back (the screen off) gets, when it wakes, the events that were waiting for it: an old one arriving after the
+   *  player's answer left the page (the player, the lyrics) on a song that had ended while another one sounded. The
+   *  event's song, only if the player does not answer. */
+  let asking = false
+  let pending: string | null = null
+  async function movedTo(key: string) {
+    if (asking) { pending = key; return }
+    asking = true
+    try {
+      if (!await resync()) on?.moved?.(key)
+    } finally {
+      asking = false
+      if (pending !== null) { const next = pending; pending = null; movedTo(next) }
+    }
   }
   // ---- what the app's player played by itself (Journal.kt): taken as it comes, and when this page wakes up ----
   const TAKEN = 'reproductor.journal.taken'
@@ -300,13 +326,15 @@ export function nativeOutput(): AudioOutput {
       case 'play': loaded = true; if (paused) { paused = false; on.play() } break
       case 'pause': if (typeof e.t === 'number') time = e.t; if (!paused) { paused = true; on.pause() } takeSoon(); break
       case 'ended': paused = true; on.ended(); takeSoon(); break
-      case 'moved': loaded = true; on.moved?.(e.key); takeSoon(); break
+      case 'moved': loaded = true; movedTo(e.key); takeSoon(); break
       case 'slept': on.slept?.(); takeSoon(); break
       case 'output': on.output?.(e.key, e.name); break
       case 'error': on.error?.(e.message); break
     }
   }, resync)
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) resync() })
+  // back on screen: the events that waited for this page while it was held back are old (a new stream: they go with the
+  // old one), and the player says where it is
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { reopenHostEvents(); resync() } })
   return {
     continuous: true,
     // the app's player keeps what it plays (Journal.kt): the page does not count it itself
@@ -314,7 +342,9 @@ export function nativeOutput(): AudioOutput {
     async load(items, index, from) {
       loaded = true
       time = from
-      await cmd({ op: 'load', items: items.map(absolute), index, from })
+      loads++
+      loading++
+      try { await cmd({ op: 'load', items: items.map(absolute), index, from }) } finally { loading-- }
       // the song it was on ended there (skipped): into the diary now, not at the next pause
       takeSoon()
     },
