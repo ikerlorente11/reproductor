@@ -803,6 +803,8 @@ button.rp-dev:hover { background: var(--rp-surface-2); }
 .rp-phone .rp-hero-actions .rp-act[aria-label="Reproducir en orden aleatorio"] { order: 9; margin-left: auto; }
 .rp-phone .rp-hero-actions:has(.rp-act[aria-label="Reproducir en orden aleatorio"]) .rp-round-btn { margin-left: 0; }
 .rp-phone .rp-btn { min-height: 36px; }
+/* the lyrics' ✕ as tall as the «Ajustar» beside it */
+.rp-phone .rp-lyrics-actions .rp-mini { width: 36px; height: 36px; }
 
 .rp-iconbtn { width: 40px; height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; border: 0; border-radius: 50%;
   background: transparent; color: inherit; cursor: pointer; font-size: 20px; }
